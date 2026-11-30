@@ -55,7 +55,6 @@ function WineView({ wine, origin, onClose, reducedMotion, infoAnimationStyle, sh
   // cellar -> opening -> open; open --aligned--> open, open --different--> info --finish--> open.
   // open/info -> closing -> cellar. Only open permits rotation, including the guarded aligned no-op.
   const [phase, setPhase] = useState(origin ? 'opening' : 'open');
-  const [infoAligned, setInfoAligned] = useState(false);
   const canRotate = phase === 'open';
   const canReturn = canRotate || phase === 'info';
   const controls = () => sharedScene?.current ?? model.current;
@@ -173,7 +172,6 @@ function WineView({ wine, origin, onClose, reducedMotion, infoAnimationStyle, sh
     endDrag();
     const result = controls().showBack(infoAnimationStyle, () => setPhase('open'));
     if (result === 'started') setPhase('info');
-    else if (result === 'already-positioned') setInfoAligned(true);
   }
 
   function keyDown(event) {
@@ -239,7 +237,6 @@ function WineView({ wine, origin, onClose, reducedMotion, infoAnimationStyle, sh
           <button ref={returnButton} className="wine-action wine-action-return" disabled={!canReturn} onClick={close}>Return to cellar</button>
           <button ref={infoButton} className="wine-action wine-action-info" disabled={!canRotate} onClick={showInfo}>
             <span>More info</span>
-            {infoAligned && <span className="wine-action-status">Already in position</span>}
           </button>
         </div>
       </section>
