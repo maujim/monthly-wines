@@ -32,6 +32,105 @@ h1 > span { color: #9a603b; }
 .cellar-footer { height: clamp(140px, 24vw, 370px); display: flex; justify-content: center; align-items: flex-end; overflow: hidden; }
 .footer-wordmark { flex: none; margin: 0; transform: translateY(.23em); font-family: 'Manrope', sans-serif; font-size: min(16vw, 340px); line-height: .8; font-weight: 500; letter-spacing: -.08em; white-space: nowrap; color: #a69b88; opacity: .55; -webkit-mask-image: linear-gradient(#000 0%, #0009 58%, transparent 100%); mask-image: linear-gradient(#000 0%, #0009 58%, transparent 100%); }
 
+/* Both material racks keep the slot centers used by the bottle pickup path. */
+.rack:where([data-cellar-style='wood'], [data-cellar-style='clay']) {
+  position: relative;
+  isolation: isolate;
+  flex-basis: 444px;
+}
+.rack:where([data-cellar-style='wood'], [data-cellar-style='clay'])::before {
+  content: '';
+  position: absolute;
+  inset: -12px;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--rack-material);
+}
+.rack:where([data-cellar-style='wood'], [data-cellar-style='clay']) .slot {
+  container-type: size;
+}
+.rack[data-cellar-style='wood'] {
+  --rack-material: repeating-linear-gradient(2deg, #d6a16b12 0 1px, #24130d24 1px 3px, transparent 3px 7px), repeating-linear-gradient(177deg, transparent 0 11px, #e1aa7720 12px, #1e100c55 13px, transparent 15px 23px), linear-gradient(90deg, #493023, #795036 28%, #513225 53%, #82553a 78%, #452a20);
+  background: var(--rack-material);
+}
+.rack[data-cellar-style='wood']::before {
+  border: 1px solid #352219;
+  box-shadow: inset 0 2px 1px #c0926480, inset 2px 0 2px #ba895d40, inset -2px -3px 3px #24160eb3, 0 3px 7px #30201526;
+}
+.rack[data-cellar-style='wood']::after {
+  content: '';
+  position: absolute;
+  top: -11px;
+  bottom: -11px;
+  left: calc(50% - var(--slot-gap) / 2);
+  width: var(--slot-gap);
+  pointer-events: none;
+  background: repeating-linear-gradient(91deg, #b2825133 0 1px, transparent 1px 3px, #21150c55 4px, transparent 5px 7px), linear-gradient(90deg, #956642, #5c3d2b 35%, #68432f 80%, #362117);
+  box-shadow: inset 1px 0 #c08e5b77, inset -1px 0 #24170dcc;
+}
+.rack[data-cellar-style='wood'] .recess {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  background: repeating-linear-gradient(93deg, transparent 0 4px, #160c0840 5px, #bc824b12 6px, transparent 7px 12px), conic-gradient(from 45deg, #52321c 0 25%, #855831 25% 50%, #684126 50% 75%, #2d1c13 75% 100%);
+  box-shadow: inset 0 3px 8px #100b08b3, inset 2px 0 3px #1a0f0a99, inset -1px 0 #c4945f40, inset 0 -1px #d6a77380, 0 1px #21140f;
+}
+.rack[data-cellar-style='wood'] .recess::before {
+  content: '';
+  position: absolute;
+  inset: 14px 17px 18px;
+  background: repeating-linear-gradient(2deg, transparent 0 9px, #a7703410 10px, transparent 12px 19px), radial-gradient(ellipse at 56% 76%, #372619, #1d150f 65%, #100d09);
+  box-shadow: 0 0 9px 3px #100b0899, inset 0 9px 14px #08070499;
+}
+.rack[data-cellar-style='wood'] .recess::after {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 18px;
+  border-radius: 0;
+  clip-path: polygon(0 100%, 12% 0, 88% 0, 100% 100%);
+  background: repeating-linear-gradient(88deg, transparent 0 5px, #2a180d55 6px, transparent 7px 12px), linear-gradient(#432b18, #9b6a3e 90%, #bd8d58);
+}
+.rack[data-cellar-style='clay'] {
+  --rack-material: radial-gradient(ellipse at 22% 38%, #4c241a55 0 .65px, transparent 1.1px) 0 0 / 5px 7px, radial-gradient(ellipse at 70% 65%, #f3c49366 0 .7px, transparent 1.3px) 0 0 / 7px 5px, repeating-linear-gradient(118deg, #6735210d 0 2px, transparent 2px 5px), linear-gradient(125deg, #c78a60, #b9754e 36%, #ce9268 66%, #ae6847);
+  background: var(--rack-material);
+}
+.rack[data-cellar-style='clay']::before {
+  border: 1px solid #995a3e;
+  border-radius: 3px;
+  box-shadow: inset 1px 2px 2px #f0bd8a99, inset -1px -2px 2px #693b2c66, 0 3px 6px #51352226;
+}
+.rack[data-cellar-style='clay'] .slot {
+  border: 1px solid #793f2c66;
+  border-radius: 4px;
+  box-shadow: inset 1px 1px #edb28280, inset -1px -1px #874a3033, 0 1px #e4ad7e80;
+}
+.rack[data-cellar-style='clay'] .recess {
+  width: min(100cqw, 100cqh);
+  height: min(100cqw, 100cqh);
+  border: 6px solid #aa6646;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 50% 95%, #9c6741 0, #65412a 17%, transparent 49%), radial-gradient(ellipse at 50% 35%, #21100c 20%, #341b12 58%, #663b27 88%, #a36b45);
+  box-shadow: 0 -1px 2px #6e382acc, 0 1px 1px #f0bc8b, inset 0 8px 12px #150906cc, inset 5px 1px 7px #32160d99, inset -2px -3px 5px #d69a6266;
+}
+.rack[data-cellar-style='clay'] .recess::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border: 6px solid transparent;
+  border-radius: inherit;
+  background: radial-gradient(circle, #49241999 0 .6px, transparent 1px) 0 0 / 4px 5px border-box;
+  mask: radial-gradient(circle closest-side, transparent calc(100% - 6px), #000 calc(100% - 5px));
+  pointer-events: none;
+}
+.rack[data-cellar-style='clay'] .recess::after {
+  bottom: 6px;
+  left: 10%;
+  right: 10%;
+  height: 18px;
+  background: radial-gradient(ellipse, #190d08b3, transparent 70%);
+}
+
 /* The canvas is anchored at the bottle base, shared by recess and reveal views. */
 .bottle { position: absolute; width: 0; height: 0; pointer-events: none; }
 .bottle-canvas { position: absolute; left: calc(var(--bottle-width) / -2); top: calc(-1 * var(--bottle-above-base)); width: var(--bottle-width); height: var(--bottle-height); }

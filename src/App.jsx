@@ -208,6 +208,7 @@ function WineView({ wine, origin, onClose, reducedMotion, infoAnimationStyle }) 
 export default function App() {
   const [view, setView] = useState(routeFromLocation);
   const [infoAnimationStyle, setInfoAnimationStyle] = useState('shortest');
+  const [cellarStyle, setCellarStyle] = useState('wood');
   const settingsDialog = useRef(null);
   const slots = useRef(new Map());
   const returnFocus = useRef(null);
@@ -283,7 +284,7 @@ export default function App() {
             {collection.eventName && <p className="event-name">{collection.eventName}</p>}
             {collection.intro && <p className="intro">{collection.intro}</p>}
           </header>
-          <div className="rack" aria-label="Unidentified wine bottles">
+          <div className="rack" data-cellar-style={cellarStyle} aria-label="Unidentified wine bottles">
             {collection.wines.map((wine, i) => <button
               className={`slot ${selected && view.wine.id === wine.id ? 'is-empty' : ''}`}
               key={wine.id}
@@ -299,6 +300,12 @@ export default function App() {
       <dialog ref={settingsDialog} className="cellar-settings-panel" aria-labelledby="settings-title">
         <button className="cellar-settings-close" aria-label="Close settings" onClick={() => settingsDialog.current.close()}>×</button>
         <h2 id="settings-title">Settings</h2>
+        <label htmlFor="cellar-style">Cellar style</label>
+        <select id="cellar-style" value={cellarStyle} onChange={event => setCellarStyle(event.target.value)}>
+          <option value="wood">Wooden cubbies</option>
+          <option value="clay">Terracotta circles</option>
+          <option value="arches">Original arches</option>
+        </select>
         <label htmlFor="info-animation-style">Info animation style</label>
         <select id="info-animation-style" value={infoAnimationStyle} onChange={event => setInfoAnimationStyle(event.target.value)}>
           <option value="shortest">Shortest path (angular speed)</option>
