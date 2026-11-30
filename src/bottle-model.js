@@ -118,8 +118,16 @@ export function createBottleModel({ wine, revealed, reducedMotion, motion = 'par
   mesh(geometry, glassMaterial);
   function applyLiquidAppearance() {
     const enabled = settings.liquid.enabled;
-    glassMaterial.transmission = enabled ? 0.92 : 0.12;
-    glassMaterial.roughness = enabled ? 0.16 : 0.3;
+    // The stage is rendered onto a transparent canvas with no scene background, so the
+    // transmission pass samples a cleared (black) buffer. Raising transmission to make the
+    // glass see-through therefore darkened the whole bottle to near black. Use ordinary
+    // alpha blending to reveal the contained liquid instead; the default, mostly opaque
+    // bottle keeps its exact glass material values.
+    glassMaterial.transmission = enabled ? 0 : 0.12;
+    glassMaterial.transparent = enabled;
+    glassMaterial.opacity = enabled ? 0.55 : 1;
+    glassMaterial.depthWrite = !enabled;
+    glassMaterial.roughness = enabled ? 0.22 : 0.3;
     glassMaterial.envMapIntensity = enabled ? 1 : 0.5;
     glassMaterial.needsUpdate = true;
   }
