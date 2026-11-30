@@ -18,6 +18,9 @@
   -webkit-font-smoothing: antialiased;
 }
 
+/* Pickup owns the wide timing editor; the shared view target fitting shrinks the live preview. */
+.studio[data-mode='motion'] { --studio-sidebar: clamp(430px, 50vw, 960px); }
+
 .studio-sidebar {
   position: absolute;
   z-index: 3;
@@ -345,6 +348,12 @@
   transition: opacity 0.25s ease;
 }
 
+.studio[data-mode='motion'] .rack.studio-source-rack {
+  top: 72px;
+  width: clamp(160px, 13vw, 200px);
+  height: clamp(138px, 11.22vw, 173px);
+}
+
 .studio .rack.studio-source-rack.is-visible {
   visibility: visible;
   opacity: 1;
@@ -438,8 +447,8 @@
 
 @media (max-width: 1100px) {
   .studio { --studio-sidebar: 280px; }
-  .studio-sidebar { width: 280px; }
-  .studio-debug-slot { left: calc(280px + 22px); }
+  .studio[data-mode='motion'] { --studio-sidebar: clamp(420px, 50vw, 560px); }
+  .studio-debug-slot { left: calc(var(--studio-sidebar) + 22px); }
   .studio-title { font-size: 27px; }
 }
 

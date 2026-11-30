@@ -89,9 +89,27 @@ export default function BottleStudio({ wine, onClose, reducedMotion = false, inf
     const stageRect = stageElement.getBoundingClientRect();
     if (!stageRect.width || !stageRect.height) return;
     const left = Math.max(stageRect.left, sidebarElement.getBoundingClientRect().right);
-    const sourceReserve = currentMode === 'motion' ? 272 : 0;
+    const isMotion = currentMode === 'motion';
+    const rackRect = isMotion ? sourceRack.current?.getBoundingClientRect() : null;
+    const rackRight = rackRect && rackRect.width > 0 ? rackRect.right : left;
+    const sourceReserve = isMotion ? Math.max(180, rackRight - left + 16) : 0;
     const viewerLeft = left + sourceReserve;
     const viewerWidth = Math.max(120, stageRect.right - viewerLeft);
+    if (isMotion) {
+      // Keep the live bottle at roughly two-thirds of the usable height, centered in the
+      // remaining stage, while the shrunken source cubby stays visible beside the sidebar.
+      const availableHeight = Math.max(120, stageRect.height - 48);
+      const scale = 0.68 * Math.min(
+        Math.max(0.1, availableHeight / BOTTLE_DIMENSIONS.height),
+        Math.max(0.1, (viewerWidth - 16) / (BOTTLE_DIMENSIONS.radius * 2)),
+      );
+      controller.setViewTarget({
+        x: viewerLeft + viewerWidth / 2,
+        y: stageRect.top + stageRect.height / 2 + BOTTLE_DIMENSIONS.height * scale / 2,
+        scale,
+      });
+      return;
+    }
     // Match the viewer's fit: 0.91 of the usable stage, measured against the actual 378-unit bottle.
     const scale = 0.91 * Math.min(
       Math.max(0.1, (stageRect.height - 24) / BOTTLE_DIMENSIONS.height),
@@ -194,10 +212,10 @@ export default function BottleStudio({ wine, onClose, reducedMotion = false, inf
     }));
   }, []);
 
-  const updateMotionCurves = useCallback(nextCurves => {
+  const updateMotion = useCallback(nextMotion => {
     setSettings(previous => clampBottleSettings({
       ...previous,
-      motion: { ...previous.motion, curves: nextCurves },
+      motion: nextMotion,
     }));
   }, []);
 
@@ -364,36 +382,6 @@ export default function BottleStudio({ wine, onClose, reducedMotion = false, inf
           <span className="studio-source-note">Terracotta bore · single source slot · same model, no duplicate</span>
         </div>
         <Slider
-          id="studio-motion-duration"
-          label="Duration"
-          value={motion.duration}
-          min={BOTTLE_MOTION_BOUNDS.duration[0]}
-          max={BOTTLE_MOTION_BOUNDS.duration[1]}
-          step={10}
-          format={value => `${value} ms`}
-          onChange={value => updateSection('motion', 'duration', value)}
-        />
-        <Slider
-          id="studio-motion-pull"
-          label="Clear shelf"
-          value={motion.pullEnd}
-          min={BOTTLE_MOTION_BOUNDS.pullEnd[0]}
-          max={BOTTLE_MOTION_BOUNDS.pullEnd[1]}
-          step={0.01}
-          format={value => `${formatNumber(value * 100)}%`}
-          onChange={value => updateSection('motion', 'pullEnd', value)}
-        />
-        <Slider
-          id="studio-motion-settle"
-          label="Settle"
-          value={motion.settleStart}
-          min={BOTTLE_MOTION_BOUNDS.settleStart[0]}
-          max={BOTTLE_MOTION_BOUNDS.settleStart[1]}
-          step={0.01}
-          format={value => `${formatNumber(value * 100)}%`}
-          onChange={value => updateSection('motion', 'settleStart', value)}
-        />
-        <Slider
           id="studio-motion-lift"
           label="Lift"
           value={motion.lift}
@@ -404,8 +392,8 @@ export default function BottleStudio({ wine, onClose, reducedMotion = false, inf
           onChange={value => updateSection('motion', 'lift', value)}
         />
         <MotionCurveEditor
-          curves={settings.motion.curves}
-          onChange={updateMotionCurves}
+          motion={settings.motion}
+          onChange={updateMotion}
           disabled={animating}
         />
         <div className="studio-actions studio-motion-actions">

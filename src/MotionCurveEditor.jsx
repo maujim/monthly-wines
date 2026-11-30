@@ -1,71 +1,191 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { DEFAULT_BOTTLE_SETTINGS, MOTION_PHASES } from './bottle-settings';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  BOTTLE_MOTION_BOUNDS,
+  DEFAULT_BOTTLE_SETTINGS,
+  MOTION_PHASES,
+  MOTION_PRESETS,
+  getMotionTiming,
+} from './bottle-settings';
 import './motion-curve-editor.css';
 
-const VIEW_BOX = 220;
-const PLOT = { x: 30, y: 10, width: 180, height: 180 };
-const GRID_STEPS = [0, 0.25, 0.5, 0.75, 1];
-const FIELD_LABELS = ['P1 time', 'P1 progress', 'P2 time', 'P2 progress'];
+const GRAPH_MIN_WIDTH = 320;
+const GRAPH_HEIGHT_RATIO = 0.5;
+const PLOT = { left: 54, right: 16, top: 42, bottom: 64 };
+const HEADER_BAND = { y: 10, height: 22 };
+const CURVE_FIELDS = [
+  { label: 'P1 x', description: 'first control point time' },
+  { label: 'P1 y', description: 'first control point progress' },
+  { label: 'P2 x', description: 'second control point time' },
+  { label: 'P2 y', description: 'second control point progress' },
+];
 
 function clamp01(value) {
   const number = Number(value);
   return Number.isFinite(number) ? Math.min(1, Math.max(0, number)) : 0;
 }
 
+function roundCurve(value) {
+  return Math.round(clamp01(value) * 1000) / 1000;
+}
+
+function clampDuration(value) {
+  const [min, max] = BOTTLE_MOTION_BOUNDS.stepDuration;
+  return Math.min(max, Math.max(min, Math.round(Number(value))));
+}
+
 function formatValue(value) {
   return String(Math.round(value * 1000) / 1000);
 }
 
-function screenPoint(curve, controlIndex) {
-  return {
-    x: PLOT.x + curve[controlIndex * 2] * PLOT.width,
-    y: PLOT.y + (1 - curve[controlIndex * 2 + 1]) * PLOT.height,
-  };
+function formatMs(value) {
+  const rounded = Math.round(value * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
 }
 
-export default function MotionCurveEditor({ curves, onChange, disabled = false }) {
-  const [phase, setPhase] = useState(MOTION_PHASES[0].id);
+function cloneSteps(steps) {
+  return Object.fromEntries(MOTION_PHASES.map(({ id }) => {
+    const step = steps[id];
+    return [id, { duration: step.duration, curve: [...step.curve] }];
+  }));
+}
+
+function presetTotal(steps) {
+  return MOTION_PHASES.reduce((total, { id }) => total + Number(steps[id].duration), 0);
+}
+
+function stepsMatch(left, right) {
+  return MOTION_PHASES.every(({ id }) => (
+    left[id].duration === right[id].duration
+    && left[id].curve.every((value, index) => value === right[id].curve[index])
+  ));
+}
+
+export default function MotionCurveEditor({ motion, onChange, disabled = false }) {
+  const [selectedPhase, setSelectedPhase] = useState(MOTION_PHASES[0].id);
   const [activeHandle, setActiveHandle] = useState(null);
   const [drafts, setDrafts] = useState({});
+  const [graphWidth, setGraphWidth] = useState(720);
   const dragRef = useRef(null);
   const svgRef = useRef(null);
+  const graphRef = useRef(null);
+  const motionRef = useRef(motion);
+  // Pointer moves can outpace React renders; always build from the last emitted motion.
+  motionRef.current = motion;
 
-  const activePhase = MOTION_PHASES.find(item => item.id === phase);
-  const activeCurve = curves[phase];
-  const curveRef = useRef(activeCurve);
-  // Keep drags lossless when several pointer moves arrive before the parent re-renders.
-  curveRef.current = activeCurve;
-
-  const emitCurve = useCallback(nextCurve => {
-    if (disabled) return;
-    curveRef.current = nextCurve;
-    onChange({ ...curves, [phase]: nextCurve });
-  }, [curves, disabled, onChange, phase]);
-
-  const updateComponent = useCallback((componentIndex, value) => {
-    if (disabled) return;
-    const next = [...curveRef.current];
-    next[componentIndex] = clamp01(value);
-    emitCurve(next);
-  }, [disabled, emitCurve]);
-
-  const pointFromPointer = useCallback(event => {
-    const svg = svgRef.current;
-    if (!svg) return null;
-    const rect = svg.getBoundingClientRect();
-    if (!rect.width || !rect.height) return null;
-    const x = ((event.clientX - rect.left) / rect.width) * VIEW_BOX;
-    const y = ((event.clientY - rect.top) / rect.height) * VIEW_BOX;
-    return [
-      clamp01((x - PLOT.x) / PLOT.width),
-      clamp01(1 - (y - PLOT.y) / PLOT.height),
-    ];
+  useLayoutEffect(() => {
+    const node = graphRef.current;
+    if (!node) return undefined;
+    const measure = () => {
+      const width = node.clientWidth;
+      if (width > 0) setGraphWidth(width);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
   }, []);
+
+  const layout = useMemo(() => {
+    const viewWidth = Math.max(GRAPH_MIN_WIDTH, graphWidth);
+    const viewHeight = viewWidth * GRAPH_HEIGHT_RATIO;
+    const plotWidth = viewWidth - PLOT.left - PLOT.right;
+    const plotHeight = viewHeight - PLOT.top - PLOT.bottom;
+    const plotBottom = PLOT.top + plotHeight;
+    const bandHeight = plotHeight / MOTION_PHASES.length;
+    const timing = getMotionTiming(motion);
+    const total = timing.duration;
+    const starts = [0, timing.liftEnd, timing.pullEnd, timing.settleStart];
+    const ends = [timing.liftEnd, timing.pullEnd, timing.settleStart, 1];
+    const sections = MOTION_PHASES.map((phase, index) => {
+      const step = motion.steps[phase.id];
+      const curve = timing.curves[phase.id];
+      const startX = PLOT.left + starts[index] * plotWidth;
+      const width = Math.max(0, (ends[index] - starts[index]) * plotWidth);
+      const bandBottom = plotBottom - index * bandHeight;
+      const bandTop = bandBottom - bandHeight;
+      return {
+        id: phase.id,
+        label: phase.label,
+        duration: step.duration,
+        curve,
+        startX,
+        endX: startX + width,
+        width,
+        bandTop,
+        bandBottom,
+        handleOne: {
+          x: startX + curve[0] * width,
+          y: bandBottom - curve[1] * bandHeight,
+        },
+        handleTwo: {
+          x: startX + curve[2] * width,
+          y: bandBottom - curve[3] * bandHeight,
+        },
+      };
+    });
+    const boundaries = [0, timing.liftEnd, timing.pullEnd, timing.settleStart, 1];
+    return {
+      timing,
+      total,
+      sections,
+      boundaries,
+      view: { width: viewWidth, height: viewHeight },
+      plotWidth,
+      plotHeight,
+      plotBottom,
+      bandHeight,
+    };
+  }, [motion, graphWidth]);
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+
+  const activePreset = useMemo(
+    () => MOTION_PRESETS.find(preset => stepsMatch(motion.steps, preset.steps))?.id ?? null,
+    [motion.steps],
+  );
+
+  const setDraft = useCallback((key, value) => {
+    setDrafts(current => ({ ...current, [key]: value }));
+  }, []);
+
+  const clearDraft = useCallback(key => {
+    setDrafts(current => {
+      if (!(key in current)) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+  }, []);
+
+  const emitSteps = useCallback(nextSteps => {
+    if (disabled) return;
+    const next = { ...motionRef.current, steps: nextSteps };
+    motionRef.current = next;
+    onChange(next);
+  }, [disabled, onChange]);
+
+  const setCurveValues = useCallback((phaseId, updates) => {
+    if (disabled) return;
+    const steps = cloneSteps(motionRef.current.steps);
+    const curve = [...steps[phaseId].curve];
+    updates.forEach(([componentIndex, value]) => {
+      curve[componentIndex] = roundCurve(value);
+    });
+    steps[phaseId] = { ...steps[phaseId], curve };
+    emitSteps(steps);
+  }, [disabled, emitSteps]);
+
+  const setStepDuration = useCallback((phaseId, rawValue) => {
+    if (disabled) return;
+    const steps = cloneSteps(motionRef.current.steps);
+    steps[phaseId] = { ...steps[phaseId], duration: clampDuration(rawValue) };
+    emitSteps(steps);
+  }, [disabled, emitSteps]);
 
   const stopPointerDrag = useCallback(event => {
     const drag = dragRef.current;
     if (!drag) return;
-    if (event && event.pointerId !== undefined && drag.pointerId !== event.pointerId) return;
+    if (event?.pointerId !== undefined && drag.pointerId !== event.pointerId) return;
     dragRef.current = null;
     if (drag.target.hasPointerCapture(drag.pointerId)) {
       drag.target.releasePointerCapture(drag.pointerId);
@@ -85,34 +205,56 @@ export default function MotionCurveEditor({ curves, onChange, disabled = false }
     return () => window.removeEventListener('blur', release);
   }, [stopPointerDrag]);
 
-  const handlePointerDown = useCallback((event, controlIndex) => {
+  const pointToCurve = useCallback((event, phaseId) => {
+    const svg = svgRef.current;
+    if (!svg) return null;
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const current = layoutRef.current;
+    const x = ((event.clientX - rect.left) / rect.width) * current.view.width;
+    const y = ((event.clientY - rect.top) / rect.height) * current.view.height;
+    const section = current.sections.find(item => item.id === phaseId);
+    if (!section) return null;
+    return [
+      clamp01((x - section.startX) / Math.max(1, section.width)),
+      clamp01((section.bandBottom - y) / current.bandHeight),
+    ];
+  }, []);
+
+  const handlePointerDown = useCallback((event, phaseId, controlIndex) => {
     if (disabled) return;
     if (event.isPrimary === false) return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
+    stopPointerDrag();
     event.currentTarget.setPointerCapture(event.pointerId);
     dragRef.current = {
+      phaseId,
       controlIndex,
       pointerId: event.pointerId,
       target: event.currentTarget,
     };
-    setActiveHandle(controlIndex);
-  }, [disabled]);
+    setSelectedPhase(phaseId);
+    setActiveHandle(`${phaseId}:${controlIndex}`);
+    if (typeof event.currentTarget.focus === 'function') {
+      event.currentTarget.focus({ preventScroll: true });
+    }
+  }, [disabled, stopPointerDrag]);
 
   const handlePointerMove = useCallback(event => {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
-    const point = pointFromPointer(event);
+    const point = pointToCurve(event, drag.phaseId);
     if (!point) return;
     event.preventDefault();
-    const next = [...curveRef.current];
-    next[drag.controlIndex * 2] = point[0];
-    next[drag.controlIndex * 2 + 1] = point[1];
-    emitCurve(next);
-  }, [emitCurve, pointFromPointer]);
+    setCurveValues(drag.phaseId, [
+      [drag.controlIndex * 2, point[0]],
+      [drag.controlIndex * 2 + 1, point[1]],
+    ]);
+  }, [pointToCurve, setCurveValues]);
 
-  const handleKeyDown = useCallback((event, controlIndex) => {
+  const handleKeyDown = useCallback((event, phaseId, controlIndex) => {
     if (disabled) return;
     const step = event.shiftKey ? 0.1 : 0.01;
     let axis = null;
@@ -133,210 +275,362 @@ export default function MotionCurveEditor({ curves, onChange, disabled = false }
     if (axis === null) return;
     event.preventDefault();
     const componentIndex = controlIndex * 2 + axis;
-    updateComponent(componentIndex, curveRef.current[componentIndex] + delta);
-  }, [disabled, updateComponent]);
+    setCurveValues(phaseId, [[componentIndex, motionRef.current.steps[phaseId].curve[componentIndex] + delta]]);
+  }, [disabled, setCurveValues]);
 
-  const selectPhase = useCallback(nextPhase => {
-    if (disabled || nextPhase === phase) return;
-    stopPointerDrag();
-    setDrafts({});
-    setPhase(nextPhase);
-  }, [disabled, phase, stopPointerDrag]);
-
-  const changeField = useCallback((componentIndex, rawValue) => {
+  const changeCurveField = useCallback((phaseId, componentIndex, rawValue) => {
     if (disabled) return;
-    setDrafts(current => ({ ...current, [componentIndex]: rawValue }));
+    const key = `${phaseId}:curve:${componentIndex}`;
+    setDraft(key, rawValue);
     if (rawValue.trim() === '') return;
     const number = Number(rawValue);
     if (!Number.isFinite(number)) return;
-    updateComponent(componentIndex, number);
-  }, [disabled, updateComponent]);
+    setCurveValues(phaseId, [[componentIndex, number]]);
+  }, [disabled, setCurveValues, setDraft]);
 
-  const clearDraft = useCallback(componentIndex => {
-    setDrafts(current => {
-      if (!(componentIndex in current)) return current;
-      const next = { ...current };
-      delete next[componentIndex];
-      return next;
-    });
-  }, []);
-
-  const resetPhase = useCallback(() => {
+  const changeDurationField = useCallback((phaseId, rawValue) => {
     if (disabled) return;
-    setDrafts({});
-    emitCurve([...DEFAULT_BOTTLE_SETTINGS.motion.curves[phase]]);
-  }, [disabled, emitCurve, phase]);
+    const key = `${phaseId}:duration`;
+    setDraft(key, rawValue);
+    if (rawValue.trim() === '') return;
+    const number = Number(rawValue);
+    if (!Number.isFinite(number)) return;
+    setStepDuration(phaseId, number);
+  }, [disabled, setDraft, setStepDuration]);
 
-  const p0 = { x: PLOT.x, y: PLOT.y + PLOT.height };
-  const p3 = { x: PLOT.x + PLOT.width, y: PLOT.y };
-  const p1 = screenPoint(activeCurve, 0);
-  const p2 = screenPoint(activeCurve, 1);
-  const curvePath = `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y} ${p2.x} ${p2.y} ${p3.x} ${p3.y}`;
-  const curveText = `cubic-bezier(${activeCurve.map(formatValue).join(', ')})`;
-  const phaseLabel = activePhase.label;
-  const graphLabel = `${phaseLabel} pickup timing curve, ${curveText}. Drag the two control handles, use arrow keys on a focused handle, or edit the four number fields.`;
+  const applyPreset = useCallback(preset => {
+    if (disabled) return;
+    stopPointerDrag();
+    setDrafts({});
+    emitSteps(cloneSteps(preset.steps));
+  }, [disabled, emitSteps, stopPointerDrag]);
+
+  const resetMotion = useCallback(() => {
+    if (disabled) return;
+    stopPointerDrag();
+    setDrafts({});
+    const defaults = DEFAULT_BOTTLE_SETTINGS.motion;
+    const next = { lift: defaults.lift, steps: cloneSteps(defaults.steps) };
+    motionRef.current = next;
+    onChange(next);
+  }, [disabled, onChange, stopPointerDrag]);
+
+  const { view, plotBottom, plotWidth, bandHeight } = layout;
+  const timingRows = layout.boundaries.map((ratio, index) => ({
+    x: PLOT.left + ratio * plotWidth,
+    time: ratio * layout.total,
+    row: index % 2,
+    anchor: index === 0 ? 'start' : index === layout.boundaries.length - 1 ? 'end' : 'middle',
+  }));
+  const graphDescription = `Continuous pickup timeline. ${layout.sections.map(section => (
+    `${section.label} ${formatMs(section.duration)} milliseconds`
+  )).join(', ')}. The vertical axis is phase progress in four equal bands; the horizontal axis is elapsed time. Drag any of the eight Bezier control handles, use the arrow keys on a focused handle, or edit the numeric fields below.`;
 
   return <div
     className="motion-curve-editor"
     data-disabled={disabled ? 'true' : 'false'}
-    data-phase={phase}
+    aria-disabled={disabled || undefined}
   >
     <div className="motion-curve-editor__header">
-      <h4 className="motion-curve-editor__title">Timing curves</h4>
+      <div className="motion-curve-editor__heading">
+        <h4 className="motion-curve-editor__title">Pickup timing</h4>
+        <p className="motion-curve-editor__total">
+          Total <strong>{formatMs(layout.timing.duration)} ms</strong> · four sequential phases
+        </p>
+      </div>
       <button
         type="button"
         className="motion-curve-editor__reset"
-        onClick={resetPhase}
+        onClick={resetMotion}
         disabled={disabled}
-      >Reset phase</button>
+      >Reset defaults</button>
     </div>
 
-    <div className="motion-curve-editor__phases" role="group" aria-label="Motion phase">
-      {MOTION_PHASES.map(item => <button
-        key={item.id}
+    <div className="motion-curve-editor__presets" role="group" aria-label="Timing presets">
+      <span className="motion-curve-editor__presets-label">Presets</span>
+      {MOTION_PRESETS.map(preset => <button
+        key={preset.id}
         type="button"
-        className="motion-curve-editor__phase"
-        aria-pressed={item.id === phase}
+        className="motion-curve-editor__preset"
+        aria-pressed={preset.id === activePreset}
         disabled={disabled}
-        onClick={() => selectPhase(item.id)}
-      >{item.label}</button>)}
+        onClick={() => applyPreset(preset)}
+      >
+        {preset.label}
+        <span>{formatMs(presetTotal(preset.steps))} ms</span>
+      </button>)}
     </div>
 
-    <div className="motion-curve-editor__graph">
+    <div className="motion-curve-editor__legend" role="group" aria-label="Phase colors">
+      {layout.sections.map(section => <span
+        key={`legend-${section.id}`}
+        className="motion-curve-editor__legend-item"
+        data-phase={section.id}
+      >
+        <span className="motion-curve-editor__swatch" aria-hidden="true" />
+        {section.label}
+        <small>{formatMs(section.duration)} ms</small>
+      </span>)}
+    </div>
+
+    <div ref={graphRef} className="motion-curve-editor__graph">
       <svg
         ref={svgRef}
         className="motion-curve-editor__svg"
-        viewBox={`0 0 ${VIEW_BOX} ${VIEW_BOX}`}
+        viewBox={`0 0 ${view.width} ${view.height}`}
         role="group"
-        aria-label={graphLabel}
+        aria-label={graphDescription}
       >
-        {GRID_STEPS.map(step => <g key={`grid-${step}`} aria-hidden="true">
+        <title>Pickup timing timeline</title>
+        <desc>{graphDescription}</desc>
+
+        {layout.sections.map(section => <g
+          key={`fill-${section.id}`}
+          className="motion-curve-editor__section"
+          data-phase={section.id}
+          data-selected={section.id === selectedPhase ? 'true' : 'false'}
+        >
+          <rect
+            className="motion-curve-editor__section-fill"
+            x={section.startX}
+            y={PLOT.top}
+            width={section.width}
+            height={layout.plotHeight}
+          />
+          <rect
+            className="motion-curve-editor__section-band"
+            x={section.startX}
+            y={HEADER_BAND.y}
+            width={section.width}
+            height={HEADER_BAND.height}
+            rx="4"
+          />
+          {section.width >= 44 && <text
+            className="motion-curve-editor__section-label"
+            x={section.startX + section.width / 2}
+            y={HEADER_BAND.y + HEADER_BAND.height / 2 + 3}
+            textAnchor="middle"
+            aria-hidden="true"
+          >{section.width < 96 ? section.label : `${section.label} · ${formatMs(section.duration)} ms`}</text>}
+        </g>)}
+
+        <g aria-hidden="true">
+          {layout.boundaries.map((ratio, index) => {
+            const x = PLOT.left + ratio * plotWidth;
+            return <line
+              key={`vertical-${index}`}
+              className="motion-curve-editor__grid motion-curve-editor__grid--vertical"
+              data-boundary={index > 0 && index < layout.boundaries.length - 1 ? 'true' : 'false'}
+              x1={x}
+              y1={PLOT.top}
+              x2={x}
+              y2={plotBottom}
+            />;
+          })}
+          {[0, 1, 2, 3, 4].map(index => {
+            const y = plotBottom - index * bandHeight;
+            return <line
+              key={`horizontal-${index}`}
+              className="motion-curve-editor__grid motion-curve-editor__grid--horizontal"
+              x1={PLOT.left}
+              y1={y}
+              x2={PLOT.left + plotWidth}
+              y2={y}
+            />;
+          })}
+        </g>
+
+        {layout.sections.map(section => <g
+          key={`curve-${section.id}`}
+          data-phase={section.id}
+        >
           <line
-            className="motion-curve-editor__grid"
-            x1={PLOT.x + step * PLOT.width}
-            y1={PLOT.y}
-            x2={PLOT.x + step * PLOT.width}
-            y2={PLOT.y + PLOT.height}
+            className="motion-curve-editor__baseline"
+            x1={section.startX}
+            y1={section.bandBottom}
+            x2={section.endX}
+            y2={section.bandTop}
+            aria-hidden="true"
+          />
+          <path
+            className="motion-curve-editor__curve"
+            d={`M ${section.startX} ${section.bandBottom} C ${section.handleOne.x} ${section.handleOne.y} ${section.handleTwo.x} ${section.handleTwo.y} ${section.endX} ${section.bandTop}`}
+            aria-hidden="true"
           />
           <line
-            className="motion-curve-editor__grid"
-            x1={PLOT.x}
-            y1={PLOT.y + (1 - step) * PLOT.height}
-            x2={PLOT.x + PLOT.width}
-            y2={PLOT.y + (1 - step) * PLOT.height}
+            className="motion-curve-editor__control-line"
+            x1={section.startX}
+            y1={section.bandBottom}
+            x2={section.handleOne.x}
+            y2={section.handleOne.y}
+            aria-hidden="true"
+          />
+          <line
+            className="motion-curve-editor__control-line"
+            x1={section.endX}
+            y1={section.bandTop}
+            x2={section.handleTwo.x}
+            y2={section.handleTwo.y}
+            aria-hidden="true"
+          />
+          <circle
+            className="motion-curve-editor__endpoint"
+            cx={section.startX}
+            cy={section.bandBottom}
+            r="2.6"
+            aria-hidden="true"
+          />
+          <circle
+            className="motion-curve-editor__endpoint"
+            cx={section.endX}
+            cy={section.bandTop}
+            r="2.6"
+            aria-hidden="true"
           />
         </g>)}
 
-        <line
-          className="motion-curve-editor__diagonal"
-          x1={p0.x}
-          y1={p0.y}
-          x2={p3.x}
-          y2={p3.y}
-          aria-hidden="true"
-        />
+        {layout.sections.flatMap(section => [0, 1].map(controlIndex => {
+          const point = controlIndex === 0 ? section.handleOne : section.handleTwo;
+          const time = section.curve[controlIndex * 2];
+          const progress = section.curve[controlIndex * 2 + 1];
+          const key = `${section.id}:${controlIndex}`;
+          return <g key={key} data-phase={section.id}>
+            <rect
+              className="motion-curve-editor__handle-hit"
+              x={section.startX + section.width * controlIndex / 2}
+              y={section.bandTop}
+              width={section.width / 2}
+              height={bandHeight}
+              onPointerDown={event => handlePointerDown(event, section.id, controlIndex)}
+              onPointerMove={handlePointerMove}
+              onPointerUp={stopPointerDrag}
+              onPointerCancel={stopPointerDrag}
+              onLostPointerCapture={stopPointerDrag}
+              aria-hidden="true"
+            />
+            <circle
+              className="motion-curve-editor__handle"
+              data-active={activeHandle === key ? 'true' : 'false'}
+              cx={point.x}
+              cy={point.y}
+              r="4.5"
+              role="button"
+              tabIndex={disabled ? -1 : 0}
+              aria-disabled={disabled || undefined}
+              aria-label={`${section.label} control point ${controlIndex + 1}. Time ${formatValue(time)}, progress ${formatValue(progress)}. Drag, or press arrow keys; hold Shift for larger steps.`}
+              onPointerDown={event => handlePointerDown(event, section.id, controlIndex)}
+              onPointerMove={handlePointerMove}
+              onPointerUp={stopPointerDrag}
+              onPointerCancel={stopPointerDrag}
+              onLostPointerCapture={stopPointerDrag}
+              onKeyDown={event => handleKeyDown(event, section.id, controlIndex)}
+              onFocus={() => setSelectedPhase(section.id)}
+              onBlur={stopPointerDrag}
+            />
+          </g>;
+        }))}
 
-        <path className="motion-curve-editor__curve" d={curvePath} aria-hidden="true" />
-        <line
-          className="motion-curve-editor__control-line"
-          x1={p0.x}
-          y1={p0.y}
-          x2={p1.x}
-          y2={p1.y}
-          aria-hidden="true"
-        />
-        <line
-          className="motion-curve-editor__control-line"
-          x1={p3.x}
-          y1={p3.y}
-          x2={p2.x}
-          y2={p2.y}
-          aria-hidden="true"
-        />
-
-        <circle className="motion-curve-editor__endpoint" cx={p0.x} cy={p0.y} r="3" aria-hidden="true" />
-        <circle className="motion-curve-editor__endpoint" cx={p3.x} cy={p3.y} r="3" aria-hidden="true" />
-
-        {[0, 1].map(controlIndex => {
-          const point = controlIndex === 0 ? p1 : p2;
-          const time = activeCurve[controlIndex * 2];
-          const progress = activeCurve[controlIndex * 2 + 1];
-          return <circle
-            key={`handle-${controlIndex}`}
-            className="motion-curve-editor__handle"
-            data-handle={controlIndex}
-            data-active={activeHandle === controlIndex ? 'true' : 'false'}
-            cx={point.x}
-            cy={point.y}
-            r="7"
-            role="button"
-            tabIndex={disabled ? -1 : 0}
-            aria-disabled={disabled || undefined}
-            aria-label={`${phaseLabel} control point ${controlIndex + 1}, time ${formatValue(time)}, progress ${formatValue(progress)}. Drag or press arrow keys; hold Shift for larger steps.`}
-            onPointerDown={event => handlePointerDown(event, controlIndex)}
-            onPointerMove={handlePointerMove}
-            onPointerUp={stopPointerDrag}
-            onPointerCancel={stopPointerDrag}
-            onLostPointerCapture={stopPointerDrag}
-            onKeyDown={event => handleKeyDown(event, controlIndex)}
-            onBlur={stopPointerDrag}
-          />;
-        })}
-
-        <text
-          className="motion-curve-editor__axis-label"
-          x={PLOT.x + PLOT.width / 2}
-          y={PLOT.y + PLOT.height + 24}
-          textAnchor="middle"
-        >Time</text>
-        <text
-          className="motion-curve-editor__axis-label"
-          x="11"
-          y={PLOT.y + PLOT.height / 2}
-          textAnchor="middle"
-          transform={`rotate(-90 11 ${PLOT.y + PLOT.height / 2})`}
-        >Progress</text>
-        <text
-          className="motion-curve-editor__tick"
-          x={PLOT.x}
-          y={PLOT.y + PLOT.height + 10}
-          textAnchor="middle"
-        >0</text>
-        <text
-          className="motion-curve-editor__tick"
-          x={PLOT.x + PLOT.width}
-          y={PLOT.y + PLOT.height + 10}
-          textAnchor="middle"
-        >1</text>
+        <g className="motion-curve-editor__axis" aria-hidden="true">
+          <text
+            className="motion-curve-editor__axis-title"
+            x="18"
+            y={PLOT.top + layout.plotHeight / 2}
+            textAnchor="middle"
+            transform={`rotate(-90 18 ${PLOT.top + layout.plotHeight / 2})`}
+          >Phase progress</text>
+          {[0, 1, 2, 3, 4].map(index => <text
+            key={`progress-${index}`}
+            className="motion-curve-editor__tick"
+            x={PLOT.left - 10}
+            y={plotBottom - index * bandHeight}
+            textAnchor="end"
+            dominantBaseline="middle"
+          >{index * 25}%</text>)}
+          <text
+            className="motion-curve-editor__axis-title"
+            x={PLOT.left}
+            y={view.height - 8}
+            textAnchor="start"
+          >Time (ms)</text>
+          {timingRows.map((tick, index) => <g key={`time-${index}`}>
+            <line
+              className="motion-curve-editor__tick-mark"
+              x1={tick.x}
+              y1={plotBottom}
+              x2={tick.x}
+              y2={plotBottom + 4}
+            />
+            <text
+              className="motion-curve-editor__tick"
+              x={tick.x}
+              y={plotBottom + (tick.row === 0 ? 17 : 32)}
+              textAnchor={tick.anchor}
+            >{formatMs(tick.time)}</text>
+          </g>)}
+        </g>
       </svg>
     </div>
 
-    <p className="motion-curve-editor__equation"><code>{curveText}</code></p>
-
-    <div className="motion-curve-editor__fields">
-      {FIELD_LABELS.map((label, componentIndex) => {
-        const inputId = `motion-curve-${phase}-${componentIndex}`;
-        return <div className="motion-curve-editor__field" key={inputId}>
-          <label htmlFor={inputId}>{label}</label>
-          <input
-            id={inputId}
-            type="number"
-            inputMode="decimal"
-            min="0"
-            max="1"
-            step="0.01"
-            value={drafts[componentIndex] ?? formatValue(activeCurve[componentIndex])}
-            disabled={disabled}
-            onChange={event => changeField(componentIndex, event.target.value)}
-            onBlur={() => clearDraft(componentIndex)}
-            onKeyDown={event => {
-              if (event.key === 'Enter') event.currentTarget.blur();
-            }}
-          />
-        </div>;
+    <div className="motion-curve-editor__sections" role="group" aria-label="Phase timing values">
+      {layout.sections.map(section => {
+        const step = motion.steps[section.id];
+        const durationKey = `${section.id}:duration`;
+        return <fieldset
+          key={section.id}
+          className="motion-curve-editor__section-controls"
+          data-phase={section.id}
+          data-selected={section.id === selectedPhase ? 'true' : 'false'}
+          onFocusCapture={() => setSelectedPhase(section.id)}
+        >
+          <legend className="motion-curve-editor__section-legend">
+            <span className="motion-curve-editor__swatch" aria-hidden="true" />
+            {section.label}
+          </legend>
+          <div className="motion-curve-editor__control-grid">
+            <label className="motion-curve-editor__control">
+              <span>Duration <small>ms</small></span>
+              <input
+                type="number"
+                inputMode="numeric"
+                min={BOTTLE_MOTION_BOUNDS.stepDuration[0]}
+                max={BOTTLE_MOTION_BOUNDS.stepDuration[1]}
+                step="1"
+                value={drafts[durationKey] ?? formatMs(step.duration)}
+                disabled={disabled}
+                aria-label={`${section.label} duration in milliseconds`}
+                onChange={event => changeDurationField(section.id, event.target.value)}
+                onBlur={() => clearDraft(durationKey)}
+                onKeyDown={event => {
+                  if (event.key === 'Enter') event.currentTarget.blur();
+                }}
+              />
+            </label>
+            {CURVE_FIELDS.map((field, componentIndex) => {
+              const key = `${section.id}:curve:${componentIndex}`;
+              return <label key={field.label} className="motion-curve-editor__control">
+                <span>{field.label}</span>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  max="1"
+                  step="0.01"
+                  value={drafts[key] ?? formatValue(step.curve[componentIndex])}
+                  disabled={disabled}
+                  aria-label={`${section.label} ${field.description}`}
+                  onChange={event => changeCurveField(section.id, componentIndex, event.target.value)}
+                  onBlur={() => clearDraft(key)}
+                  onKeyDown={event => {
+                    if (event.key === 'Enter') event.currentTarget.blur();
+                  }}
+                />
+              </label>;
+            })}
+          </div>
+        </fieldset>;
       })}
     </div>
 
-    <p className="motion-curve-editor__note">Return follows this curve backward, so the same shape plays in reverse for safe reinsertion.</p>
+    <p className="motion-curve-editor__note">Each band is one phase of progress; section widths follow duration. Drag any handle, use arrow keys on a focused handle, or enter exact values. Return plays the same curves in reverse.</p>
   </div>;
 }

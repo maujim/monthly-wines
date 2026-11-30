@@ -5,24 +5,28 @@ const SMOOTHSTEP_CURVE = Object.freeze([1 / 3, 0, 2 / 3, 1]);
 
 export const MOTION_PHASES = Object.freeze([
   Object.freeze({ id: 'lift', label: 'Lift' }),
-  Object.freeze({ id: 'pull', label: 'Pull' }),
+  Object.freeze({ id: 'pull', label: 'Pullout' }),
   Object.freeze({ id: 'travel', label: 'Travel' }),
   Object.freeze({ id: 'settle', label: 'Settle' }),
 ]);
 
+// Each phase owns duration and curve. Totals and normalized endpoints are always derived.
+function createSteps(durations) {
+  return Object.freeze({
+    lift: Object.freeze({ duration: durations[0], curve: SMOOTHSTEP_CURVE }),
+    pull: Object.freeze({ duration: durations[1], curve: SMOOTHSTEP_CURVE }),
+    travel: Object.freeze({ duration: durations[2], curve: SMOOTHSTEP_CURVE }),
+    settle: Object.freeze({ duration: durations[3], curve: SMOOTHSTEP_CURVE }),
+  });
+}
+
+const ORIGINAL_STEPS = createSteps([144, 486, 954, 216]);
+const QUICK_LIFT_STEPS = createSteps([72, 558, 954, 216]);
+
 export const DEFAULT_BOTTLE_SETTINGS = Object.freeze({
   motion: Object.freeze({
-    duration: 1000,
-    pullEnd: 0.35,
-    settleStart: 0.88,
     lift: 14,
-    // CSS cubic-bezier [x1, y1, x2, y2]; this default is exactly smoothstep.
-    curves: Object.freeze({
-      lift: SMOOTHSTEP_CURVE,
-      pull: SMOOTHSTEP_CURVE,
-      travel: SMOOTHSTEP_CURVE,
-      settle: SMOOTHSTEP_CURVE,
-    }),
+    steps: QUICK_LIFT_STEPS,
   }),
   liquid: Object.freeze({
     enabled: false,
@@ -32,10 +36,14 @@ export const DEFAULT_BOTTLE_SETTINGS = Object.freeze({
   }),
 });
 
+// Presets carry steps only; applying one preserves the user's lift and liquid settings.
+export const MOTION_PRESETS = Object.freeze([
+  Object.freeze({ id: 'original', label: 'Original', steps: ORIGINAL_STEPS }),
+  Object.freeze({ id: 'quick-lift', label: 'Quicker lift', steps: QUICK_LIFT_STEPS }),
+]);
+
 export const BOTTLE_MOTION_BOUNDS = Object.freeze({
-  duration: Object.freeze([600, 4000]),
-  pullEnd: Object.freeze([0.15, 0.55]),
-  settleStart: Object.freeze([0.65, 0.95]),
+  stepDuration: Object.freeze([20, 4000]),
   lift: Object.freeze([0, 16]),
 });
 
@@ -44,6 +52,33 @@ export const BOTTLE_LIQUID_BOUNDS = Object.freeze({
   viscosity: Object.freeze([0, 1]),
   slosh: Object.freeze([0, 1]),
 });
+
+// Derived timing for renderers: normalized phase boundaries and total duration come from the steps.
+export function getMotionTiming(motion) {
+  const steps = motion.steps;
+  const liftDuration = steps.lift.duration;
+  const pullDuration = steps.pull.duration;
+  const travelDuration = steps.travel.duration;
+  const settleDuration = steps.settle.duration;
+  const duration = liftDuration + pullDuration + travelDuration + settleDuration;
+  return {
+    duration,
+    liftEnd: liftDuration / duration,
+    pullEnd: (liftDuration + pullDuration) / duration,
+    settleStart: (liftDuration + pullDuration + travelDuration) / duration,
+    curves: {
+      lift: steps.lift.curve,
+      pull: steps.pull.curve,
+      travel: steps.travel.curve,
+      settle: steps.settle.curve,
+    },
+  };
+}
+
+const clamp = ([min, max], value, fallback) => {
+  const number = Number(value);
+  return Math.min(max, Math.max(min, Number.isFinite(number) ? number : fallback));
+};
 
 const clampCurveComponent = (value, fallback) => {
   const number = Number(value);
@@ -61,26 +96,24 @@ const clampCurve = (curve, fallback) => {
   ];
 };
 
+const clampStep = (step, fallback) => ({
+  duration: clamp(BOTTLE_MOTION_BOUNDS.stepDuration, step?.duration, fallback.duration),
+  curve: clampCurve(step?.curve, fallback.curve),
+});
+
 export function clampBottleSettings(settings) {
   const motion = settings?.motion ?? {};
   const liquid = settings?.liquid ?? {};
-  const curves = motion.curves ?? {};
-  const defaultCurves = DEFAULT_BOTTLE_SETTINGS.motion.curves;
-  const clamp = ([min, max], value, fallback) => {
-    const number = Number(value);
-    return Math.min(max, Math.max(min, Number.isFinite(number) ? number : fallback));
-  };
+  const steps = motion.steps ?? {};
+  const defaultSteps = DEFAULT_BOTTLE_SETTINGS.motion.steps;
   return {
     motion: {
-      duration: clamp(BOTTLE_MOTION_BOUNDS.duration, motion.duration, DEFAULT_BOTTLE_SETTINGS.motion.duration),
-      pullEnd: clamp(BOTTLE_MOTION_BOUNDS.pullEnd, motion.pullEnd, DEFAULT_BOTTLE_SETTINGS.motion.pullEnd),
-      settleStart: clamp(BOTTLE_MOTION_BOUNDS.settleStart, motion.settleStart, DEFAULT_BOTTLE_SETTINGS.motion.settleStart),
       lift: clamp(BOTTLE_MOTION_BOUNDS.lift, motion.lift, DEFAULT_BOTTLE_SETTINGS.motion.lift),
-      curves: {
-        lift: clampCurve(curves.lift, defaultCurves.lift),
-        pull: clampCurve(curves.pull, defaultCurves.pull),
-        travel: clampCurve(curves.travel, defaultCurves.travel),
-        settle: clampCurve(curves.settle, defaultCurves.settle),
+      steps: {
+        lift: clampStep(steps.lift, defaultSteps.lift),
+        pull: clampStep(steps.pull, defaultSteps.pull),
+        travel: clampStep(steps.travel, defaultSteps.travel),
+        settle: clampStep(steps.settle, defaultSteps.settle),
       },
     },
     liquid: {
@@ -92,7 +125,7 @@ export function clampBottleSettings(settings) {
   };
 }
 
-// The clamp is the single boundary: it always returns a fresh object with fresh curve arrays.
+// The clamp is the single boundary: it always returns a fresh object with fresh step curves.
 export function copyBottleSettings(settings = DEFAULT_BOTTLE_SETTINGS) {
   return clampBottleSettings(settings);
 }

@@ -1,29 +1,32 @@
 import * as THREE from 'three';
-import { DEFAULT_BOTTLE_SETTINGS } from './bottle-settings';
+import { DEFAULT_BOTTLE_SETTINGS, getMotionTiming } from './bottle-settings';
 import { createBottleLiquid } from './bottle-liquid';
 import { motionPhase } from './motion-curve';
 
 export const BOTTLE_FRAME = { width: 440, height: 520, aboveBase: 430 };
-export const BOTTLE_TRANSITION = {
-  openingDuration: DEFAULT_BOTTLE_SETTINGS.motion.duration,
-  pullEnd: DEFAULT_BOTTLE_SETTINGS.motion.pullEnd,
-  settleStart: DEFAULT_BOTTLE_SETTINGS.motion.settleStart,
-};
+// Legacy arch API for App: derived from the default steps, never separately maintained.
+const DEFAULT_TIMING = getMotionTiming(DEFAULT_BOTTLE_SETTINGS.motion);
+export const BOTTLE_TRANSITION = Object.freeze({
+  openingDuration: DEFAULT_TIMING.duration,
+  pullEnd: DEFAULT_TIMING.pullEnd,
+  settleStart: DEFAULT_TIMING.settleStart,
+});
 export const BOTTLE_DIMENSIONS = { radius: 55.35, height: 378 };
 
-// Flights own their timing: deep-copy bounds and curves so live edits apply to the next run.
+// Flights own their timing: deep-copy derived bounds and curves so live edits apply to the next run.
 function snapshotMotion(motion) {
-  const curves = motion.curves;
+  const timing = getMotionTiming(motion);
   return {
-    duration: motion.duration,
-    pullEnd: motion.pullEnd,
-    settleStart: motion.settleStart,
+    duration: timing.duration,
+    liftEnd: timing.liftEnd,
+    pullEnd: timing.pullEnd,
+    settleStart: timing.settleStart,
     lift: motion.lift,
     curves: {
-      lift: [...curves.lift],
-      pull: [...curves.pull],
-      travel: [...curves.travel],
-      settle: [...curves.settle],
+      lift: [...timing.curves.lift],
+      pull: [...timing.curves.pull],
+      travel: [...timing.curves.travel],
+      settle: [...timing.curves.settle],
     },
   };
 }
@@ -299,13 +302,19 @@ export function createBottleModel({ wine, revealed, reducedMotion, motion = 'par
     let tilt = 0;
     let pickup = 0;
     let tip = 0;
+    let verticalLift = 0;
     if (currentMotion === 'parked') tilt = 1;
     else if (opening || closing) {
       // Pose depends only on pathProgress, so return retraces the opening exactly.
-      tip = motionPhase(pathProgress, activeMotion.pullEnd, activeMotion.settleStart, activeMotion.curves.travel);
+      const curves = activeMotion.curves;
+      const lift = motionPhase(pathProgress, 0, activeMotion.liftEnd, curves.lift);
+      const pull = motionPhase(pathProgress, activeMotion.liftEnd, activeMotion.pullEnd, curves.pull);
+      const settle = motionPhase(pathProgress, activeMotion.settleStart, 1, curves.settle);
+      const retract = 1 - settle;
+      tip = motionPhase(pathProgress, activeMotion.pullEnd, activeMotion.settleStart, curves.travel);
       tilt = 1 - tip;
-      pickup = motionPhase(pathProgress, 0, activeMotion.pullEnd, activeMotion.curves.pull)
-        * (1 - motionPhase(pathProgress, activeMotion.settleStart, 1, activeMotion.curves.settle));
+      pickup = pull * retract;
+      verticalLift = lift * retract;
       if (closing) {
         // 1 - tip at the reverse-normalized path keeps asymmetric curves exactly reversible.
         turntable.quaternion.copy(returnStartQuaternion).slerp(identityRotation, 1 - tip);
@@ -315,7 +324,7 @@ export function createBottleModel({ wine, revealed, reducedMotion, motion = 'par
     // Orthographic depth needs a small geometric swell as the real bottle comes forward.
     const bank = pickup * Math.sin(Math.PI * tip);
     if (!externalTravel) {
-      bottle.position.set(0, activeMotion.lift * pickup, 60 * pickup);
+      bottle.position.set(0, activeMotion.lift * verticalLift, 60 * pickup);
       bottle.scale.setScalar(1 + 0.07 * pickup);
     }
     bottle.rotation.y = 0.065 * bank;

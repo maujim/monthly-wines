@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { createBottleLighting } from './bottle-scene';
-import { BOTTLE_DIMENSIONS, BOTTLE_TRANSITION, createBottleModel } from './bottle-model';
-import { DEFAULT_BOTTLE_SETTINGS } from './bottle-settings';
+import { BOTTLE_DIMENSIONS, createBottleModel } from './bottle-model';
+import { DEFAULT_BOTTLE_SETTINGS, getMotionTiming } from './bottle-settings';
 import { createBottleInspector } from './bottle-inspector';
 import { createBottleAxes } from './bottle-axes';
 import { motionPhase } from './motion-curve';
@@ -27,7 +27,6 @@ const WOOD_DEPTH = 400;
 const WOOD_HALF_DEPTH = WOOD_DEPTH / 2;
 const WOOD_COLUMNS = 2;
 const SUPPORT_Y = -(BORE_EFFECTIVE - BOTTLE_DIMENSIONS.radius);
-const LIFT_END = 0.08;
 const PULL_DISTANCE = BOTTLE_DIMENSIONS.height + 80;
 const COLUMN_PITCH = HEX_RADIUS * 1.5;
 const ROW_PITCH = Math.sqrt(3) * HEX_RADIUS;
@@ -40,12 +39,21 @@ const VIEWER_Z = 0;
 const IDENTITY = new THREE.Quaternion();
 const SHADOW_EXTENT = 1800;
 
-function snapshotMotionCurves(motion) {
+// Flights own their timing: deep-copy derived bounds and curves so live edits apply to the next run.
+function snapshotFlight(motion) {
+  const timing = getMotionTiming(motion);
   return {
-    lift: [...motion.curves.lift],
-    pull: [...motion.curves.pull],
-    travel: [...motion.curves.travel],
-    settle: [...motion.curves.settle],
+    duration: timing.duration,
+    liftEnd: timing.liftEnd,
+    pullEnd: timing.pullEnd,
+    settleStart: timing.settleStart,
+    lift: motion.lift,
+    curves: {
+      lift: [...timing.curves.lift],
+      pull: [...timing.curves.pull],
+      travel: [...timing.curves.travel],
+      settle: [...timing.curves.settle],
+    },
   };
 }
 
@@ -459,12 +467,7 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
   let axesVisible = false;
   let inspectListener = null;
   let path = 0;
-  let flight = {
-    pullEnd: BOTTLE_TRANSITION.pullEnd,
-    settleStart: BOTTLE_TRANSITION.settleStart,
-    lift: DEFAULT_BOTTLE_SETTINGS.motion.lift,
-    curves: snapshotMotionCurves(DEFAULT_BOTTLE_SETTINGS.motion),
-  };
+  let flight = snapshotFlight(DEFAULT_BOTTLE_SETTINGS.motion);
   let transition = null;
   let viewTarget = null;
   let rackVisibility = 'auto';
@@ -584,11 +587,12 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
   function applyActivePose() {
     if (!active) return;
     const slot = active.slot;
+    const liftEnd = flight.liftEnd;
     const pullEnd = flight.pullEnd;
     const settleStart = flight.settleStart;
     const curves = flight.curves;
-    const lift = motionPhase(path, 0, LIFT_END, curves.lift);
-    const pull = motionPhase(path, LIFT_END, pullEnd, curves.pull);
+    const lift = motionPhase(path, 0, liftEnd, curves.lift);
+    const pull = motionPhase(path, liftEnd, pullEnd, curves.pull);
     const blend = motionPhase(path, pullEnd, settleStart, curves.travel);
     const settle = motionPhase(path, settleStart, 1, curves.settle);
     const extraLift = flight.lift * motionPhase(
@@ -680,13 +684,8 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
     if (!active || (phase !== 'opening' && phase !== 'closing')) return false;
     const startedAt = performance.now();
     const motion = currentSettings ? currentSettings.motion : DEFAULT_BOTTLE_SETTINGS.motion;
-    flight = {
-      pullEnd: motion.pullEnd,
-      settleStart: motion.settleStart,
-      lift: motion.lift,
-      curves: snapshotMotionCurves(motion),
-    };
-    const duration = motion.duration;
+    flight = snapshotFlight(motion);
+    const duration = flight.duration;
     path = phase === 'opening' ? 0 : 1;
     active.model.setMotion(phase, startedAt);
     transition = {
@@ -803,6 +802,8 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
       y: Number(next.y),
       scale: Number.isFinite(scale) && scale > 0 ? scale : 1,
     };
+    // The stage/sidebar rect can move without resizing the rack; re-project the rack group.
+    layoutDirty = true;
     if (active) ensureFrame();
     else schedule();
   }
