@@ -136,9 +136,11 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion 
 
   let front;
   let frontTexture;
+  let back;
+  let backTexture;
   if (revealed) {
     front = labelCanvas();
-    const back = labelCanvas();
+    back = labelCanvas();
     paintFront(front, wine);
     paintBack(back, wine);
     for (const [canvas, angle] of [[front, -0.9], [back, Math.PI - 0.9]]) {
@@ -147,6 +149,7 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion 
       texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
       textures.push(texture);
       if (canvas === front) frontTexture = texture;
+      else backTexture = texture;
       const label = mesh(new THREE.CylinderGeometry(55.35, 55.35, 168, 96, 1, true, angle, 1.8), new THREE.MeshBasicMaterial({ map: texture, toneMapped: false, side: THREE.FrontSide }));
       label.position.y = 124;
     }
@@ -180,6 +183,11 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion 
     if (front && art && art.width && (!reducedMotion || !captured) && now - lastArt >= 100) {
       paintFront(front, wine, art);
       frontTexture.needsUpdate = true;
+      // Repeat a crop of the same live artwork across the bottom tenth of the back.
+      const stripHeight = Math.round(back.height * 0.1);
+      const cropHeight = art.width * stripHeight / back.width;
+      back.getContext('2d').drawImage(art, 0, art.height - cropHeight, art.width, cropHeight, 0, back.height - stripHeight, back.width, stripHeight);
+      backTexture.needsUpdate = true;
       captured = true;
       lastArt = now;
     }

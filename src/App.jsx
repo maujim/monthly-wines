@@ -19,21 +19,36 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
   const closeButton = useRef(null);
   const drag = useRef(null);
   const busy = useRef(true);
+  const viewScale = useRef(1);
   const [rotation, setRotation] = useState(0);
   const [phase, setPhase] = useState('opening');
 
   function journey(returning) {
     const rect = carrier.current.getBoundingClientRect();
-    const dx = origin.x - rect.x;
-    const dy = origin.y - rect.y;
-    const parked = `translate3d(${dx}px, ${dy}px, 0) scale(.78)`;
+    const slot = returning ? origin.button.getBoundingClientRect() : null;
+    const dx = (slot ? slot.x + slot.width / 2 : origin.x) - rect.x;
+    const dy = (slot ? slot.y + slot.height / 2 : origin.y) - rect.y;
+    const scale = returning ? Number(getComputedStyle(origin.button).getPropertyValue('--slot-scale')) || origin.scale : origin.scale;
+    const parked = `translate3d(${dx}px, ${dy}px, 0) scale(${scale})`;
     const pulled = `translate3d(${dx}px, ${dy - 26}px, 100px) scale(1.12)`;
-    const upright = 'translate3d(0, 0, 0) scale(1)';
+    const upright = `translate3d(0, 0, 0) scale(${viewScale.current})`;
     const frames = returning
       ? [{ transform: upright }, { transform: pulled, offset: .7 }, { transform: parked }]
       : [{ transform: parked }, { transform: pulled, offset: .35 }, { transform: upright }];
     return carrier.current.animate(frames, { duration: reducedMotion ? 1 : 1300, easing: 'cubic-bezier(.22,.7,.2,1)', fill: 'both' });
   }
+
+  useLayoutEffect(() => {
+    const stage = panel.current.querySelector('.bottle-stage');
+    const fit = () => {
+      viewScale.current = Math.max(0.1, Math.min((stage.clientHeight - 24) / 400, (stage.clientWidth - 12) / 180));
+      carrier.current.style.setProperty('--view-scale', viewScale.current);
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, []);
 
   useLayoutEffect(() => {
     closeButton.current.focus({ preventScroll: true });
@@ -103,8 +118,29 @@ export default function App() {
   const [view, setView] = useState({ state: 'cellar' });
   const slots = useRef(new Map());
   const savedScroll = useRef(0);
+  const returnFocus = useRef(null);
   const reducedMotion = useReducedMotion();
   const selected = view.state === 'wine';
+
+  useLayoutEffect(() => {
+    // Size the base to the actual recess, including short landscape viewports.
+    const observer = new ResizeObserver(entries => {
+      for (const { target, contentRect } of entries) {
+        const scale = Math.max(0.1, Math.min(0.78, (contentRect.width - 16) / 112, (contentRect.height - 16) / 112));
+        target.style.setProperty('--slot-scale', scale);
+      }
+    });
+    slots.current.forEach(button => observer.observe(button));
+    return () => observer.disconnect();
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!selected && returnFocus.current) {
+      window.scrollTo(0, savedScroll.current);
+      returnFocus.current.focus({ preventScroll: true });
+      returnFocus.current = null;
+    }
+  }, [selected]);
 
   function open(wine) {
     if (selected) return;
@@ -114,23 +150,20 @@ export default function App() {
     document.body.style.position = 'fixed';
     document.body.style.top = `-${savedScroll.current}px`;
     document.body.style.width = '100%';
-    setView({ state: 'wine', wine, origin: { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 } });
+    setView({ state: 'wine', wine, origin: { button, x: rect.x + rect.width / 2, y: rect.y + rect.height / 2, scale: Number(getComputedStyle(button).getPropertyValue('--slot-scale')) || 0.78 } });
   }
 
   function close() {
-    const button = slots.current.get(view.wine.id);
+    returnFocus.current = slots.current.get(view.wine.id);
     document.body.style.position = '';
     document.body.style.top = '';
     document.body.style.width = '';
     setView({ state: 'cellar' });
-    requestAnimationFrame(() => {
-      window.scrollTo(0, savedScroll.current);
-      button.focus({ preventScroll: true });
-    });
   }
 
   return <>
     <main className={`cellar ${selected ? 'is-dimmed' : ''}`} inert={selected}>
+      <section className="cellar-landing" aria-label={collection.title}>
       <header className="cellar-header">
         <div className="brand-mark" aria-hidden="true">✳</div>
         <h1>{collection.title}<span aria-hidden="true">.</span></h1>
@@ -142,7 +175,8 @@ export default function App() {
           <span className="recess" /><span className="resting-bottle"><Bottle wine={wine} /></span>
         </button>)}
       </div>
-      <footer className="cellar-footer"><span className="footer-rule" /><p>monthly wines</p><span className="footer-rule" /></footer>
+      </section>
+      <footer className="cellar-footer"><p className="footer-wordmark">{collection.title}<span aria-hidden="true">.</span></p></footer>
     </main>
     {selected && <WineView key={view.wine.id} wine={view.wine} origin={view.origin} onClose={close} reducedMotion={reducedMotion} />}
   </>;
