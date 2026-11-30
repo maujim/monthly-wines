@@ -32,6 +32,7 @@ h1 > span { color: #9a603b; }
 
 .wine-overlay { position: fixed; inset: 0; z-index: 10; overflow: hidden; overscroll-behavior: contain; background: #f3efe5; transition: background .6s; }
 .wine-overlay:focus { outline: none; }
+.pickup-debug { position: absolute; z-index: 2; top: max(12px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); padding: 8px 12px; border: 3px solid #e00000; background: #fff; color: #d00000; font-size: clamp(22px, 5vw, 32px); font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.2; text-align: center; pointer-events: none; }
 .wine-sheet { position: relative; max-width: 430px; height: 100%; height: 100dvh; display: grid; grid-template-rows: minmax(0, 1fr) auto; margin: 0 auto; padding: max(8px, env(safe-area-inset-top)) 27px max(24px, env(safe-area-inset-bottom)); }
 .bottle-stage { position: relative; min-height: 0; perspective: 1100px; touch-action: none; cursor: grab; user-select: none; }
 .bottle-stage[data-dragging] { cursor: grabbing; }
@@ -44,7 +45,8 @@ h2 { font-family: 'Manrope', sans-serif; font-size: clamp(25px, 4svh, 34px); fon
 .wine-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 24px; }
 .wine-action { min-height: 48px; padding: 12px 10px; border: 1px solid #332e25; border-radius: 999px; font-size: 14px; font-weight: 600; line-height: 1.3; cursor: pointer; transition: background .2s, color .2s, opacity .2s; }
 .wine-action-return { background: transparent; }
-.wine-action-info { background: #332e25; color: #f3efe5; }
+.wine-action-info { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding-block: 6px; background: #332e25; color: #f3efe5; }
+.wine-action-timing { font-size: 10px; font-weight: 400; line-height: 1.1; }
 .wine-action-return:active { background: #e5ddcf; }
 .wine-action-info:not(:disabled):active { background: #514737; }
 .wine-action:disabled { opacity: .5; cursor: default; }

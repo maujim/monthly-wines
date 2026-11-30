@@ -38,7 +38,12 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
   const infoButton = useRef(null);
   const activePointer = useRef(null);
   const model = useRef(null);
+  // cellar -> opening -> open <-> info; open/info -> closing -> cellar. Only open permits rotation.
   const [phase, setPhase] = useState(origin ? 'opening' : 'open');
+  const [lastRevealMs, setLastRevealMs] = useState(null);
+  const [pickupElapsedMs, setPickupElapsedMs] = useState(0);
+  const canRotate = phase === 'open';
+  const canReturn = canRotate || phase === 'info';
 
   useLayoutEffect(() => {
     const fit = () => {
@@ -59,6 +64,7 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
     if (!origin || (phase !== 'opening' && phase !== 'closing')) return;
     const returning = phase === 'closing';
     let animation;
+    let timer;
     const start = () => {
       const target = returning ? bottleOrigin(origin.button) : origin;
       const rect = carrier.current.getBoundingClientRect();
@@ -68,21 +74,43 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
       const parked = `translate3d(${dx}px, ${dy}px, 0) scale(${target.scale})`;
       const pulled = `translate3d(${dx}px, ${dy - 26}px, 100px) scale(1.12)`;
       const upright = `translate3d(0, 0, 0) scale(${scale})`;
+      const pickupPull = `translate3d(${dx}px, ${dy - 18}px, 0) scale(${target.scale * 1.08})`;
+      const settled = `translate3d(0, -5px, 0) scale(${Number(scale) * 1.015})`;
       const frames = returning
         ? [{ transform: upright }, { transform: pulled, offset: BOTTLE_TRANSITION.returnStart }, { transform: parked }]
-        : [{ transform: parked }, { transform: pulled, offset: BOTTLE_TRANSITION.pullEnd }, { transform: upright }];
+        : [
+          { transform: parked, easing: 'cubic-bezier(.22,.7,.2,1)' },
+          { transform: pickupPull, offset: BOTTLE_TRANSITION.pullEnd, easing: 'cubic-bezier(.45,.05,.3,1)' },
+          { transform: settled, offset: BOTTLE_TRANSITION.settleStart, easing: 'cubic-bezier(.2,.7,.2,1)' },
+          { transform: upright },
+        ];
+      const startedAt = performance.now();
       animation = carrier.current.animate(frames, {
-        duration: reducedMotion ? 1 : BOTTLE_TRANSITION.duration,
-        easing: 'cubic-bezier(.22,.7,.2,1)',
+        duration: returning ? (reducedMotion ? 1 : BOTTLE_TRANSITION.returnDuration) : BOTTLE_TRANSITION.openingDuration,
+        easing: returning ? 'cubic-bezier(.22,.7,.2,1)' : 'linear',
         fill: 'both',
       });
-      animation.onfinish = returning ? onClose : () => setPhase('open');
+      if (!returning) {
+        setPickupElapsedMs(0);
+        timer = setInterval(() => setPickupElapsedMs(performance.now() - startedAt), 100);
+      }
+      animation.onfinish = () => {
+        clearInterval(timer);
+        if (returning) {
+          onClose();
+        } else {
+          setPickupElapsedMs(performance.now() - startedAt);
+          setPhase('open');
+        }
+      };
     };
     // Let the renderer reset the bottle before starting its return.
     const frame = returning ? requestAnimationFrame(start) : null;
     if (!returning) start();
     return () => {
       cancelAnimationFrame(frame);
+      clearInterval(timer);
+      if (animation) animation.onfinish = null;
       animation?.cancel();
     };
   }, [phase, origin, reducedMotion, onClose]);
@@ -101,7 +129,7 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
   }, [endDrag]);
 
   function close() {
-    if (phase !== 'open' && phase !== 'info') return;
+    if (!canReturn) return;
     endDrag();
     model.current.resetRotation();
     if (!origin) { onClose(); return; }
@@ -109,10 +137,13 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
   }
 
   function showInfo() {
-    if (phase !== 'open') return;
+    if (!canRotate) return;
     endDrag();
     setPhase('info');
-    model.current.showBack(() => setPhase('open'));
+    model.current.showBack(elapsedMs => {
+      setLastRevealMs(elapsedMs);
+      setPhase('open');
+    });
   }
 
   function keyDown(event) {
@@ -122,18 +153,23 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
       return;
     }
     if (event.key !== 'Tab') return;
-    const controls = [stage.current, returnButton.current, infoButton.current].filter(control => !control.disabled);
+    const controls = [stage.current, returnButton.current, infoButton.current].filter(control => !control.disabled && control.tabIndex >= 0);
     const index = controls.indexOf(document.activeElement);
     event.preventDefault();
+    if (!controls.length) {
+      dialog.current.focus({ preventScroll: true });
+      return;
+    }
     const next = index < 0 ? (event.shiftKey ? controls.length - 1 : 0) : (index + (event.shiftKey ? -1 : 1) + controls.length) % controls.length;
     controls[next].focus();
   }
 
   return <div ref={dialog} className={`wine-overlay ${phase}`} role="dialog" tabIndex={-1} aria-modal="true" aria-labelledby="wine-name" onKeyDown={keyDown}>
+    {origin && phase !== 'closing' && <output className="pickup-debug" aria-label="Pickup elapsed time" aria-live="off">PICKUP {pickupElapsedMs.toFixed(0)} ms{phase !== 'opening' && ' · FINAL'}</output>}
     <div className="wine-sheet">
-      <div ref={stage} className="bottle-stage" role="group" tabIndex={0} aria-busy={phase === 'info'} aria-label={phase === 'info' ? 'Turning bottle to the back label. Rotation will be available when finished.' : 'Rotate bottle freely. Drag in any direction, use arrow keys, or press Home to reset.'} aria-roledescription="3D model"
+      <div ref={stage} className="bottle-stage" role="group" tabIndex={canRotate ? 0 : -1} aria-busy={!canRotate} aria-label={canRotate ? 'Rotate bottle freely. Drag in any direction, use arrow keys, or press Home to reset.' : phase === 'info' ? 'Turning bottle to the back label. Rotation will be available when finished.' : 'Moving bottle. Rotation will be available when finished.'} aria-roledescription="3D model"
         onKeyDown={event => {
-          if (phase !== 'open') return;
+          if (!canRotate) return;
           if (event.key === 'Home') {
             event.preventDefault();
             model.current.resetRotation();
@@ -145,14 +181,14 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
           model.current.rotateBy(...direction);
         }}
         onPointerDown={event => {
-          if (phase !== 'open' || !event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0)) return;
+          if (!canRotate || !event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0)) return;
           model.current.beginRotation(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect());
           event.currentTarget.setPointerCapture(event.pointerId);
           activePointer.current = event.pointerId;
           event.currentTarget.dataset.dragging = 'true';
         }}
         onPointerMove={event => {
-          if (phase !== 'open' || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+          if (!canRotate || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
           if (event.pointerType === 'mouse' && (event.buttons & 1) === 0) {
             event.currentTarget.releasePointerCapture(event.pointerId);
             endDrag();
@@ -168,8 +204,11 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
         <h2 id="wine-name">{wine.name}</h2>
         <p className="wine-meta">{[wine.color, wine.region, wine.vintage].filter(Boolean).join(' · ')}</p>
         <div className="wine-actions">
-          <button ref={returnButton} className="wine-action wine-action-return" onClick={close}>Return to cellar</button>
-          <button ref={infoButton} className="wine-action wine-action-info" disabled={phase !== 'open'} onClick={showInfo}>More info</button>
+          <button ref={returnButton} className="wine-action wine-action-return" disabled={!canReturn} onClick={close}>Return to cellar</button>
+          <button ref={infoButton} className="wine-action wine-action-info" disabled={!canRotate} onClick={showInfo}>
+            <span>More info</span>
+            {(phase === 'info' || lastRevealMs !== null) && <span className="wine-action-timing">{phase === 'info' ? 'Animating…' : `${(lastRevealMs / 1000).toFixed(2)} s`}</span>}
+          </button>
         </div>
       </section>
     </div>

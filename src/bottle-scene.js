@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 export const BOTTLE_FRAME = { width: 440, height: 520, aboveBase: 430 };
-export const BOTTLE_TRANSITION = { duration: 1300, pullEnd: 0.35, returnStart: 0.7 };
+export const BOTTLE_TRANSITION = { openingDuration: 1800, returnDuration: 1300, pullEnd: 0.35, settleStart: 0.88, returnStart: 0.7 };
 
 const BACK_REVEAL_DURATION = 2400;
 
@@ -185,14 +185,15 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion,
   const defaultLean = THREE.MathUtils.degToRad(10);
   let restingLean = defaultLean;
   let backReveal = null;
+  const canRotate = () => currentMotion === 'open' && !backReveal;
   function finishBackReveal() {
     turntable.quaternion.copy(backRotation);
     restingLean = 0;
     bottle.rotation.x = 0;
     lean.rotation.z = 0;
-    const complete = backReveal.onComplete;
+    const completed = backReveal;
     backReveal = null;
-    return complete;
+    return completed;
   }
   function spherePoint(x, y, bounds, target) {
     const radius = Math.min(bounds.width, bounds.height) * 0.45;
@@ -208,10 +209,10 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion,
     turntable.quaternion.premultiply(localDelta).normalize();
   }
   const draw = now => {
-    let onRevealComplete = null;
+    let completed = null;
     if (backReveal) {
       const revealProgress = Math.min(1, (now - backReveal.startedAt) / BACK_REVEAL_DURATION);
-      if (revealProgress === 1) onRevealComplete = finishBackReveal();
+      if (revealProgress === 1) completed = finishBackReveal();
       else {
         const eased = revealProgress * revealProgress * (3 - 2 * revealProgress);
         // Correct any dragged tilt while adding three complete Y-axis turns.
@@ -221,17 +222,30 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion,
         restingLean = backReveal.lean * (1 - eased);
       }
     }
-    const progress = reducedMotion ? 1 : Math.min(1, (now - start) / BOTTLE_TRANSITION.duration);
+    const opening = currentMotion === 'opening';
+    const duration = opening ? BOTTLE_TRANSITION.openingDuration : BOTTLE_TRANSITION.returnDuration;
+    const progress = !opening && reducedMotion ? 1 : THREE.MathUtils.clamp((now - start) / duration, 0, 1);
     let tilt = 0;
+    let pickup = 0;
+    let tip = 0;
     if (currentMotion === 'parked') tilt = 1;
-    else if (currentMotion === 'opening') {
-      const t = THREE.MathUtils.clamp((progress - BOTTLE_TRANSITION.pullEnd) / (1 - BOTTLE_TRANSITION.pullEnd), 0, 1);
-      tilt = 1 - t * t * (3 - 2 * t);
+    else if (opening) {
+      // Clear the shelf horizontally before tipping; leave the final beat for settling.
+      tip = THREE.MathUtils.smoothstep(progress, BOTTLE_TRANSITION.pullEnd, BOTTLE_TRANSITION.settleStart);
+      tilt = 1 - tip;
+      pickup = THREE.MathUtils.smoothstep(progress, 0, BOTTLE_TRANSITION.pullEnd)
+        * (1 - THREE.MathUtils.smoothstep(progress, BOTTLE_TRANSITION.settleStart, 1));
     } else if (currentMotion === 'closing') {
       const t = THREE.MathUtils.clamp(progress / BOTTLE_TRANSITION.returnStart, 0, 1);
       tilt = t * t * (3 - 2 * t);
     }
     bottle.rotation.x = -tilt * Math.PI / 2;
+    // Orthographic depth needs a small geometric swell as the real bottle comes forward.
+    const bank = pickup * Math.sin(Math.PI * tip);
+    bottle.position.set(0, 14 * pickup, 60 * pickup);
+    bottle.scale.setScalar(1 + 0.07 * pickup);
+    bottle.rotation.y = 0.065 * bank;
+    bottle.rotation.z = -0.035 * bank;
     lean.rotation.z = restingLean * (1 - tilt);
     lean.position.y = 190 + 8 * (1 - tilt);
     const art = artwork?.querySelector('canvas');
@@ -248,18 +262,18 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion,
     renderer.render(scene, camera);
     // Recesses are static; only the selected bottle needs a render loop.
     if (revealed) frame = requestAnimationFrame(draw);
-    onRevealComplete?.();
+    if (completed) completed.onComplete?.(performance.now() - completed.startedAt);
   };
   draw(performance.now());
 
   return {
     beginRotation(x, y, bounds) {
-      if (backReveal) return;
+      if (!canRotate()) return;
       dragBounds = bounds;
       spherePoint(x, y, bounds, previousPointer);
     },
     rotateTo(x, y) {
-      if (!dragBounds || backReveal) return;
+      if (!dragBounds || !canRotate()) return;
       spherePoint(x, y, dragBounds, nextPointer);
       deltaRotation.setFromUnitVectors(previousPointer, nextPointer);
       applyRotation(deltaRotation);
@@ -267,22 +281,17 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion,
     },
     endRotation() { dragBounds = null; },
     rotateBy(x, y) {
-      if (backReveal) return;
+      if (!canRotate()) return;
       const distance = Math.hypot(x, y);
       nextPointer.set(y, x, 0).normalize();
       deltaRotation.setFromAxisAngle(nextPointer, distance * 0.01);
       applyRotation(deltaRotation);
     },
     showBack(onComplete) {
-      if (backReveal) return;
+      if (!canRotate()) return;
       dragBounds = null;
       backReveal = { startedAt: performance.now(), lean: restingLean, onComplete };
       revealStartRotation.copy(turntable.quaternion);
-      if (reducedMotion) {
-        const complete = finishBackReveal();
-        renderer.render(scene, camera);
-        complete?.();
-      }
     },
     resetRotation() {
       dragBounds = null;
