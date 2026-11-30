@@ -100,6 +100,24 @@ function paintBack(canvas, wine) {
   }
 }
 
+function artworkSource(artwork) {
+  if (!artwork) return null;
+  if (artwork instanceof HTMLCanvasElement) return artwork;
+  return artwork.querySelector?.('canvas') ?? null;
+}
+
+function liveArtworkSource(artwork) {
+  if (!artwork || artwork instanceof HTMLCanvasElement) return null;
+  return artworkSource(artwork);
+}
+
+function paintBackArtwork(canvas, art) {
+  if (!art || !art.width) return;
+  const stripHeight = Math.round(canvas.height * 0.1);
+  const cropHeight = art.width * stripHeight / canvas.width;
+  canvas.getContext('2d').drawImage(art, 0, art.height - cropHeight, art.width, cropHeight, 0, canvas.height - stripHeight, canvas.width, stripHeight);
+}
+
 // Stored tilt endpoint around the base pivot: negative lays the neck inward (base facing out).
 export const BOTTLE_PARKED_TILT = { base: -Math.PI / 2, neck: Math.PI / 2 };
 
@@ -108,6 +126,7 @@ export function createBottleModel({ wine, revealed, reducedMotion, motion = 'par
   let activeMotion = snapshotMotion(settings.motion);
   let rotationObserver = null;
   let liquidEffect = null;
+  let currentArtwork = artwork;
   const bottle = new THREE.Group();
   const lean = new THREE.Group();
   lean.position.y = 190;
@@ -175,22 +194,40 @@ export function createBottleModel({ wine, revealed, reducedMotion, motion = 'par
     ring.position.y = y;
   }
 
-  const labels = revealed ? [
-    { angle: -0.9, paint: paintFront },
-    { angle: Math.PI - 0.9, paint: paintBack },
-  ].map(({ angle, paint }) => {
-    const canvas = labelCanvas();
-    paint(canvas, wine);
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    texture.anisotropy = Math.min(8, anisotropy);
-    const label = mesh(
-      new THREE.CylinderGeometry(BOTTLE_DIMENSIONS.radius, BOTTLE_DIMENSIONS.radius, 168, 96, 1, true, angle, 1.8),
-      new THREE.MeshBasicMaterial({ map: texture, toneMapped: false, side: THREE.FrontSide }),
-    );
-    label.position.y = 124;
-    return { canvas, texture };
-  }) : [];
+  let labels = [];
+  function paintStaticLabels(art) {
+    if (!labels.length) return;
+    const [front, back] = labels;
+    paintFront(front.canvas, wine, art);
+    front.texture.needsUpdate = true;
+    paintBack(back.canvas, wine);
+    paintBackArtwork(back.canvas, art);
+    back.texture.needsUpdate = true;
+  }
+  function createLabels(art) {
+    if (labels.length) {
+      paintStaticLabels(art);
+      return;
+    }
+    labels = [
+      { angle: -0.9 },
+      { angle: Math.PI - 0.9 },
+    ].map(({ angle }) => {
+      const canvas = labelCanvas();
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.anisotropy = Math.min(8, anisotropy);
+      const label = mesh(
+        new THREE.CylinderGeometry(BOTTLE_DIMENSIONS.radius, BOTTLE_DIMENSIONS.radius, 168, 96, 1, true, angle, 1.8),
+        new THREE.MeshBasicMaterial({ map: texture, toneMapped: false, side: THREE.FrontSide }),
+      );
+      label.position.y = 124;
+      return { canvas, texture };
+    });
+    paintStaticLabels(art);
+  }
+  const initialArtwork = artworkSource(currentArtwork);
+  if (revealed || initialArtwork) createLabels(initialArtwork);
 
   let parkedTilt = BOTTLE_PARKED_TILT[orientation] ?? BOTTLE_PARKED_TILT.base;
   let currentMotion = motion;
@@ -287,14 +324,12 @@ export function createBottleModel({ wine, revealed, reducedMotion, motion = 'par
     lean.position.y = 190 + 8 * (1 - tilt);
     model.updateWorldMatrix(true, true);
     liquidEffect.update(now);
-    const art = artwork?.querySelector('canvas');
-    if (labels.length && art && art.width && (!reducedMotion || lastArt === -Infinity) && now - lastArt >= 100) {
+    const art = liveArtworkSource(currentArtwork);
+    if (labels.length && art?.width && (!reducedMotion || lastArt === -Infinity) && now - lastArt >= 100) {
       const [front, back] = labels;
       paintFront(front.canvas, wine, art);
       front.texture.needsUpdate = true;
-      const stripHeight = Math.round(back.canvas.height * 0.1);
-      const cropHeight = art.width * stripHeight / back.canvas.width;
-      back.canvas.getContext('2d').drawImage(art, 0, art.height - cropHeight, art.width, cropHeight, 0, back.canvas.height - stripHeight, back.canvas.width, stripHeight);
+      paintBackArtwork(back.canvas, art);
       back.texture.needsUpdate = true;
       lastArt = now;
     }
@@ -312,6 +347,14 @@ export function createBottleModel({ wine, revealed, reducedMotion, motion = 'par
       settings = next ?? DEFAULT_BOTTLE_SETTINGS;
       applyLiquidAppearance();
       liquidEffect.setSettings(settings);
+    },
+    setArtwork(next) {
+      const art = artworkSource(next);
+      currentArtwork = next;
+      if (!art) return;
+      if (labels.length) paintStaticLabels(art);
+      else createLabels(art);
+      lastArt = -Infinity;
     },
     beginRotation(x, y, bounds) {
       if (!canRotate()) return;

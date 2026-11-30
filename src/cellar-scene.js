@@ -346,7 +346,7 @@ function applyShadows(root) {
   });
 }
 
-export function createCellarScene(host, { wines, rack, slots, reducedMotion = false, orientation = 'base', settings = null, style = 'clay', shelfView = null }) {
+export function createCellarScene(host, { wines, rack, slots, reducedMotion = false, orientation = 'base', settings = null, style = 'clay', shelfView = null, previewArtwork = null }) {
   const styleName = style === 'wood' ? 'wood' : 'clay';
   const viewName = shelfView === 'head-on' || shelfView === 'tilted'
     ? shelfView
@@ -441,6 +441,7 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
       orientation: currentOrientation,
       settings: currentSettings,
       anisotropy,
+      artwork: styleName === 'wood' ? previewArtwork?.get(wine.id) : undefined,
     });
     preview.update(performance.now());
     applyShadows(preview.object);
@@ -844,6 +845,15 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
     else schedule();
   }
 
+  function setLabelArtwork(wineId, canvas) {
+    if (styleName !== 'wood' || !canvas) return;
+    const slot = moduleSlots.find(candidate => candidate.wine.id === wineId);
+    if (!slot) return;
+    slot.preview.setArtwork(canvas);
+    slot.preview.update(performance.now());
+    schedule();
+  }
+
   function setRackVisible(visible) {
     rackVisibility = visible ? 'visible' : 'hidden';
     updateVisibility();
@@ -894,6 +904,7 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
     setMotion,
     setSettings,
     setOrientation,
+    setLabelArtwork,
     setRackVisible,
     setAxesVisible,
     setInspectListener(listener) {

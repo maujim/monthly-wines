@@ -12,7 +12,7 @@ export const MOTION_PHASES = Object.freeze([
 
 export const DEFAULT_BOTTLE_SETTINGS = Object.freeze({
   motion: Object.freeze({
-    duration: 1800,
+    duration: 1000,
     pullEnd: 0.35,
     settleStart: 0.88,
     lift: 14,

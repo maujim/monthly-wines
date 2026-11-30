@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import Bottle from './Bottle';
 import BottleStudio from './BottleStudio';
 import Cellar from './Cellar';
-import ViewerDebug from './ViewerDebug';
 import { BOTTLE_TRANSITION } from './bottle-model';
 import { collection, defaultWine } from './data';
 import { DEFAULT_WINE_PATH, winePath } from './routes';
@@ -56,8 +55,7 @@ function WineView({ wine, origin, onClose, reducedMotion, infoAnimationStyle, sh
   // cellar -> opening -> open; open --aligned--> open, open --different--> info --finish--> open.
   // open/info -> closing -> cellar. Only open permits rotation, including the guarded aligned no-op.
   const [phase, setPhase] = useState(origin ? 'opening' : 'open');
-  const [infoResult, setInfoResult] = useState(null);
-  const [pickupElapsedMs, setPickupElapsedMs] = useState(0);
+  const [infoAligned, setInfoAligned] = useState(false);
   const canRotate = phase === 'open';
   const canReturn = canRotate || phase === 'info';
   const controls = () => sharedScene?.current ?? model.current;
@@ -108,21 +106,14 @@ function WineView({ wine, origin, onClose, reducedMotion, infoAnimationStyle, sh
       const base = carrier.current.getBoundingClientRect();
       const scale = Number(carrier.current.style.getPropertyValue('--view-scale')) || 1;
       controller.setViewTarget({ x: base.x, y: base.y, scale });
-      setPickupElapsedMs(0);
-      const startedAt = performance.now();
-      const timer = setInterval(() => setPickupElapsedMs(performance.now() - startedAt), 100);
-      controller.transition('opening', elapsedMs => {
-        clearInterval(timer);
-        setPickupElapsedMs(elapsedMs);
+      controller.transition('opening', () => {
         setPhase('open');
       });
       return () => {
-        clearInterval(timer);
         controller.cancelTransition();
       };
     }
     const returning = phase === 'closing';
-    let timer;
     const target = returning ? bottleOrigin(origin.button) : origin;
     const rect = carrier.current.getBoundingClientRect();
     const dx = target.x - rect.x;
@@ -138,28 +129,20 @@ function WineView({ wine, origin, onClose, reducedMotion, infoAnimationStyle, sh
       { transform: settled, offset: BOTTLE_TRANSITION.settleStart, easing: 'cubic-bezier(.2,.7,.2,1)' },
       { transform: upright },
     ];
-    const startedAt = performance.now();
     const animation = carrier.current.animate(frames, {
       duration: BOTTLE_TRANSITION.openingDuration,
       direction: returning ? 'reverse' : 'normal',
       easing: 'linear',
       fill: 'both',
     });
-    if (!returning) {
-      setPickupElapsedMs(0);
-      timer = setInterval(() => setPickupElapsedMs(performance.now() - startedAt), 100);
-    }
     animation.onfinish = () => {
-      clearInterval(timer);
       if (returning) {
         onClose();
       } else {
-        setPickupElapsedMs(performance.now() - startedAt);
         setPhase('open');
       }
     };
     return () => {
-      clearInterval(timer);
       animation.onfinish = null;
       animation.cancel();
     };
@@ -188,12 +171,9 @@ function WineView({ wine, origin, onClose, reducedMotion, infoAnimationStyle, sh
   function showInfo() {
     if (!canRotate) return;
     endDrag();
-    const result = controls().showBack(infoAnimationStyle, elapsedMs => {
-      setInfoResult({ state: 'completed', elapsedMs });
-      setPhase('open');
-    });
+    const result = controls().showBack(infoAnimationStyle, () => setPhase('open'));
     if (result === 'started') setPhase('info');
-    else if (result === 'already-positioned') setInfoResult({ state: 'already-positioned' });
+    else if (result === 'already-positioned') setInfoAligned(true);
   }
 
   function keyDown(event) {
@@ -216,8 +196,6 @@ function WineView({ wine, origin, onClose, reducedMotion, infoAnimationStyle, sh
 
   return <div ref={dialog} className={`wine-overlay ${phase}`} role="dialog" tabIndex={-1} aria-modal="true" aria-labelledby="wine-name" onKeyDown={keyDown}>
     {sharedScene && <div ref={sceneLayer} className="wine-scene-layer" aria-hidden="true" />}
-    {origin && phase !== 'closing' && <output className="pickup-debug" aria-label="Pickup elapsed time" aria-live="off">PICKUP {pickupElapsedMs.toFixed(0)} ms{phase !== 'opening' && ' · FINAL'}</output>}
-    {wine === defaultWine && <ViewerDebug phase={phase} infoResult={infoResult} />}
     <div className="wine-sheet">
       <div ref={stage} className="bottle-stage" role="group" tabIndex={canRotate ? 0 : -1} aria-busy={!canRotate} aria-label={canRotate ? 'Rotate bottle freely. Drag in any direction, use arrow keys, or press Home to reset.' : phase === 'info' ? 'Turning bottle to the back label. Rotation will be available when finished.' : 'Moving bottle. Rotation will be available when finished.'} aria-roledescription="3D model"
         onKeyDown={event => {
@@ -261,7 +239,7 @@ function WineView({ wine, origin, onClose, reducedMotion, infoAnimationStyle, sh
           <button ref={returnButton} className="wine-action wine-action-return" disabled={!canReturn} onClick={close}>Return to cellar</button>
           <button ref={infoButton} className="wine-action wine-action-info" disabled={!canRotate} onClick={showInfo}>
             <span>More info</span>
-            {(phase === 'info' || infoResult !== null) && <span className="wine-action-timing">{phase === 'info' ? 'Animating…' : infoResult.state === 'already-positioned' ? 'Already in position' : `${(infoResult.elapsedMs / 1000).toFixed(2)} s`}</span>}
+            {infoAligned && <span className="wine-action-status">Already in position</span>}
           </button>
         </div>
       </section>
@@ -357,7 +335,11 @@ export default function App() {
       <main className={`cellar ${selected ? 'is-dimmed' : ''}`} data-cellar-style={cellarStyle} inert={selected}>
         <section className="cellar-landing" aria-label={collection.title}>
           <header className="cellar-header">
-            <div className="brand-mark" aria-hidden="true">✳</div>
+            <div className="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" focusable="false">
+                <path d="M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9L4.9 19.1" />
+              </svg>
+            </div>
             <h1>{collection.title}<span aria-hidden="true">.</span></h1>
             {collection.eventName && <p className="event-name">{collection.eventName}</p>}
             {collection.intro && <p className="intro">{collection.intro}</p>}
