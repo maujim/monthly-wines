@@ -6,7 +6,6 @@ import { createCellarScene } from './cellar-scene';
 import MotionCurveEditor from './MotionCurveEditor';
 import {
   BOTTLE_LIQUID_BOUNDS,
-  BOTTLE_MOTION_BOUNDS,
   clampBottleSettings,
   copyBottleSettings,
 } from './bottle-settings';
@@ -323,7 +322,6 @@ export default function BottleStudio({ wine, onClose, reducedMotion = false, inf
     document.getElementById(`studio-tab-${TABS[next].id}`)?.focus();
   }, [mode]);
 
-  const motion = settings.motion;
   const liquid = settings.liquid;
   const inspection = inspectData ?? { hit: false, region: null, point: null, normal: null, surfaceAxis: null, rotationAxis: null, angleDegrees: null };
 
@@ -381,16 +379,6 @@ export default function BottleStudio({ wine, onClose, reducedMotion = false, inf
           <span className="studio-kicker">Source</span>
           <span className="studio-source-note">Terracotta bore · single source slot · same model, no duplicate</span>
         </div>
-        <Slider
-          id="studio-motion-lift"
-          label="Lift"
-          value={motion.lift}
-          min={BOTTLE_MOTION_BOUNDS.lift[0]}
-          max={BOTTLE_MOTION_BOUNDS.lift[1]}
-          step={0.5}
-          format={value => `${value} px`}
-          onChange={value => updateSection('motion', 'lift', value)}
-        />
         <MotionCurveEditor
           motion={settings.motion}
           onChange={updateMotion}

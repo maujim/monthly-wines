@@ -10,8 +10,13 @@ import './motion-curve-editor.css';
 
 const GRAPH_MIN_WIDTH = 320;
 const GRAPH_HEIGHT_RATIO = 0.5;
-const PLOT = { left: 54, right: 16, top: 42, bottom: 64 };
+const PLOT = { left: 62, right: 16, top: 56, bottom: 64 };
 const HEADER_BAND = { y: 10, height: 22 };
+const BOUNDARY_PAIRS = MOTION_PHASES.slice(0, -1).map((phase, leftIndex) => ({
+  leftIndex,
+  rightIndex: leftIndex + 1,
+}));
+const LIFT_DRAFT_KEY = 'motion:lift';
 const CURVE_FIELDS = [
   { label: 'P1 x', description: 'first control point time' },
   { label: 'P1 y', description: 'first control point progress' },
@@ -51,6 +56,14 @@ function cloneSteps(steps) {
 
 function presetTotal(steps) {
   return MOTION_PHASES.reduce((total, { id }) => total + Number(steps[id].duration), 0);
+}
+
+function sumDurations(steps, startIndex = 0, endIndex = MOTION_PHASES.length) {
+  let total = 0;
+  for (let index = startIndex; index < endIndex; index += 1) {
+    total += Number(steps[MOTION_PHASES[index].id].duration);
+  }
+  return total;
 }
 
 function stepsMatch(left, right) {
@@ -124,11 +137,35 @@ export default function MotionCurveEditor({ motion, onChange, disabled = false }
       };
     });
     const boundaries = [0, timing.liftEnd, timing.pullEnd, timing.settleStart, 1];
+    const durations = MOTION_PHASES.map(({ id }) => Number(motion.steps[id].duration));
+    const cumulative = [0];
+    durations.forEach(duration => {
+      cumulative.push(cumulative[cumulative.length - 1] + duration);
+    });
+    const boundaryHandles = BOUNDARY_PAIRS.map(({ leftIndex, rightIndex }) => {
+      const time = cumulative[leftIndex + 1];
+      const leftDuration = durations[leftIndex];
+      const rightDuration = durations[rightIndex];
+      return {
+        key: `${MOTION_PHASES[leftIndex].id}:${MOTION_PHASES[rightIndex].id}`,
+        leftIndex,
+        rightIndex,
+        leftLabel: MOTION_PHASES[leftIndex].label,
+        rightLabel: MOTION_PHASES[rightIndex].label,
+        time,
+        x: PLOT.left + (time / total) * plotWidth,
+        leftDuration,
+        rightDuration,
+        pairTotal: leftDuration + rightDuration,
+        prefix: cumulative[leftIndex],
+      };
+    });
     return {
       timing,
       total,
       sections,
       boundaries,
+      boundaryHandles,
       view: { width: viewWidth, height: viewHeight },
       plotWidth,
       plotHeight,
@@ -157,12 +194,16 @@ export default function MotionCurveEditor({ motion, onChange, disabled = false }
     });
   }, []);
 
-  const emitSteps = useCallback(nextSteps => {
+  const emitMotion = useCallback(nextMotion => {
     if (disabled) return;
-    const next = { ...motionRef.current, steps: nextSteps };
+    const next = { ...motionRef.current, ...nextMotion };
     motionRef.current = next;
     onChange(next);
   }, [disabled, onChange]);
+
+  const emitSteps = useCallback(nextSteps => {
+    emitMotion({ steps: nextSteps });
+  }, [emitMotion]);
 
   const setCurveValues = useCallback((phaseId, updates) => {
     if (disabled) return;
@@ -182,10 +223,42 @@ export default function MotionCurveEditor({ motion, onChange, disabled = false }
     emitSteps(steps);
   }, [disabled, emitSteps]);
 
+  const setBoundaryDurations = useCallback((leftIndex, rightIndex, requestedLeft) => {
+    if (disabled || !Number.isFinite(requestedLeft)) return;
+    const steps = cloneSteps(motionRef.current.steps);
+    const leftId = MOTION_PHASES[leftIndex].id;
+    const rightId = MOTION_PHASES[rightIndex].id;
+    const currentLeft = Number(steps[leftId].duration);
+    const pairTotal = currentLeft + Number(steps[rightId].duration);
+    const [min, max] = BOTTLE_MOTION_BOUNDS.stepDuration;
+    const lower = Math.max(min, pairTotal - max);
+    const upper = Math.min(max, pairTotal - min);
+    let left = Math.min(upper, Math.max(lower, requestedLeft));
+    if (Number.isInteger(pairTotal)) left = Math.round(left);
+    if (left === currentLeft) return;
+    steps[leftId] = { ...steps[leftId], duration: left };
+    steps[rightId] = { ...steps[rightId], duration: pairTotal - left };
+    emitSteps(steps);
+  }, [disabled, emitSteps]);
+
+  const changeLiftField = useCallback(rawValue => {
+    if (disabled) return;
+    const key = LIFT_DRAFT_KEY;
+    setDraft(key, rawValue);
+    if (rawValue.trim() === '') return;
+    const number = Number(rawValue);
+    if (!Number.isFinite(number)) return;
+    const [min, max] = BOTTLE_MOTION_BOUNDS.lift;
+    const lift = Math.round(Math.min(max, Math.max(min, number)) * 100) / 100;
+    if (lift !== motionRef.current.lift) emitMotion({ lift });
+  }, [disabled, emitMotion, setDraft]);
+
   const stopPointerDrag = useCallback(event => {
     const drag = dragRef.current;
     if (!drag) return;
     if (event?.pointerId !== undefined && drag.pointerId !== event.pointerId) return;
+    // Focusing a new handle blurs the previous one; that focus event must not cancel a fresh drag.
+    if (event?.type === 'blur' && drag.target !== event.currentTarget) return;
     dragRef.current = null;
     if (drag.target.hasPointerCapture(drag.pointerId)) {
       drag.target.releasePointerCapture(drag.pointerId);
@@ -221,6 +294,18 @@ export default function MotionCurveEditor({ motion, onChange, disabled = false }
     ];
   }, []);
 
+  const pointToBoundaryLeft = useCallback((event, leftIndex) => {
+    const svg = svgRef.current;
+    if (!svg) return null;
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const current = layoutRef.current;
+    const x = ((event.clientX - rect.left) / rect.width) * current.view.width;
+    const ratio = clamp01((x - PLOT.left) / Math.max(1, current.plotWidth));
+    const steps = motionRef.current.steps;
+    return ratio * sumDurations(steps) - sumDurations(steps, 0, leftIndex);
+  }, []);
+
   const handlePointerDown = useCallback((event, phaseId, controlIndex) => {
     if (disabled) return;
     if (event.isPrimary === false) return;
@@ -242,9 +327,37 @@ export default function MotionCurveEditor({ motion, onChange, disabled = false }
     }
   }, [disabled, stopPointerDrag]);
 
+  const handleBoundaryPointerDown = useCallback((event, boundary) => {
+    if (disabled) return;
+    if (event.isPrimary === false) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    stopPointerDrag();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dragRef.current = {
+      kind: 'boundary',
+      leftIndex: boundary.leftIndex,
+      rightIndex: boundary.rightIndex,
+      pointerId: event.pointerId,
+      target: event.currentTarget,
+    };
+    setActiveHandle(`boundary:${boundary.key}`);
+    if (typeof event.currentTarget.focus === 'function') {
+      event.currentTarget.focus({ preventScroll: true });
+    }
+  }, [disabled, stopPointerDrag]);
+
   const handlePointerMove = useCallback(event => {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
+    if (drag.kind === 'boundary') {
+      const requestedLeft = pointToBoundaryLeft(event, drag.leftIndex);
+      if (requestedLeft === null) return;
+      event.preventDefault();
+      setBoundaryDurations(drag.leftIndex, drag.rightIndex, requestedLeft);
+      return;
+    }
     const point = pointToCurve(event, drag.phaseId);
     if (!point) return;
     event.preventDefault();
@@ -252,7 +365,7 @@ export default function MotionCurveEditor({ motion, onChange, disabled = false }
       [drag.controlIndex * 2, point[0]],
       [drag.controlIndex * 2 + 1, point[1]],
     ]);
-  }, [pointToCurve, setCurveValues]);
+  }, [pointToBoundaryLeft, pointToCurve, setBoundaryDurations, setCurveValues]);
 
   const handleKeyDown = useCallback((event, phaseId, controlIndex) => {
     if (disabled) return;
@@ -277,6 +390,16 @@ export default function MotionCurveEditor({ motion, onChange, disabled = false }
     const componentIndex = controlIndex * 2 + axis;
     setCurveValues(phaseId, [[componentIndex, motionRef.current.steps[phaseId].curve[componentIndex] + delta]]);
   }, [disabled, setCurveValues]);
+
+  const handleBoundaryKeyDown = useCallback((event, leftIndex, rightIndex) => {
+    if (disabled) return;
+    const direction = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+    if (!direction) return;
+    event.preventDefault();
+    const stepMs = event.shiftKey ? 100 : 10;
+    const leftStep = motionRef.current.steps[MOTION_PHASES[leftIndex].id];
+    setBoundaryDurations(leftIndex, rightIndex, Number(leftStep.duration) + direction * stepMs);
+  }, [disabled, setBoundaryDurations]);
 
   const changeCurveField = useCallback((phaseId, componentIndex, rawValue) => {
     if (disabled) return;
@@ -324,7 +447,7 @@ export default function MotionCurveEditor({ motion, onChange, disabled = false }
   }));
   const graphDescription = `Continuous pickup timeline. ${layout.sections.map(section => (
     `${section.label} ${formatMs(section.duration)} milliseconds`
-  )).join(', ')}. The vertical axis is phase progress in four equal bands; the horizontal axis is elapsed time. Drag any of the eight Bezier control handles, use the arrow keys on a focused handle, or edit the numeric fields below.`;
+  )).join(', ')}. The vertical bands list the four motion phases; the horizontal axis is elapsed time. Drag any of the eight Bezier control handles to shape its phase. Drag a labeled phase boundary to move time between its two adjacent phases without changing the total. Use arrow keys on a focused handle or boundary, or edit the numeric fields below.`;
 
   return <div
     className="motion-curve-editor"
@@ -415,12 +538,11 @@ export default function MotionCurveEditor({ motion, onChange, disabled = false }
         </g>)}
 
         <g aria-hidden="true">
-          {layout.boundaries.map((ratio, index) => {
-            const x = PLOT.left + ratio * plotWidth;
+          {[0, layout.boundaries.length - 1].map(index => {
+            const x = PLOT.left + layout.boundaries[index] * plotWidth;
             return <line
               key={`vertical-${index}`}
               className="motion-curve-editor__grid motion-curve-editor__grid--vertical"
-              data-boundary={index > 0 && index < layout.boundaries.length - 1 ? 'true' : 'false'}
               x1={x}
               y1={PLOT.top}
               x2={x}
@@ -489,63 +611,146 @@ export default function MotionCurveEditor({ motion, onChange, disabled = false }
           />
         </g>)}
 
+        {layout.sections.flatMap(section => [0, 1].map(controlIndex => <rect
+          key={`${section.id}:${controlIndex}:hit`}
+          className="motion-curve-editor__handle-hit"
+          x={section.startX + section.width * controlIndex / 2}
+          y={section.bandTop}
+          width={section.width / 2}
+          height={bandHeight}
+          data-phase={section.id}
+          onPointerDown={event => handlePointerDown(event, section.id, controlIndex)}
+          onPointerMove={handlePointerMove}
+          onPointerUp={stopPointerDrag}
+          onPointerCancel={stopPointerDrag}
+          onLostPointerCapture={stopPointerDrag}
+          aria-hidden="true"
+        />))}
+
+        {layout.boundaryHandles.map(boundary => {
+          const x = boundary.x;
+          const anchor = x > PLOT.left + plotWidth * 0.72 ? 'end'
+            : x < PLOT.left + plotWidth * 0.18 ? 'start' : 'middle';
+          const labelX = anchor === 'start' ? x + 2 : anchor === 'end' ? x - 2 : x;
+          const [minDuration, maxDuration] = BOTTLE_MOTION_BOUNDS.stepDuration;
+          const valueMin = boundary.prefix + Math.max(minDuration, boundary.pairTotal - maxDuration);
+          const valueMax = boundary.prefix + Math.min(maxDuration, boundary.pairTotal - minDuration);
+          const active = activeHandle === `boundary:${boundary.key}`;
+          return <g
+            key={`boundary-${boundary.key}`}
+            className="motion-curve-editor__boundary"
+            data-phase={MOTION_PHASES[boundary.leftIndex].id}
+            data-active={active ? 'true' : 'false'}
+          >
+            <text
+              className="motion-curve-editor__boundary-label"
+              x={labelX}
+              y={PLOT.top - 16}
+              textAnchor={anchor}
+              aria-hidden="true"
+            >
+              <tspan x={labelX}>{`${boundary.leftLabel}/${boundary.rightLabel}`}</tspan>
+              <tspan
+                className="motion-curve-editor__boundary-time"
+                x={labelX}
+                dy="10"
+              >{`${formatMs(boundary.time)} ms`}</tspan>
+            </text>
+            <line
+              className="motion-curve-editor__boundary-line"
+              x1={x}
+              y1={PLOT.top}
+              x2={x}
+              y2={plotBottom}
+              aria-hidden="true"
+            />
+            <line
+              className="motion-curve-editor__boundary-grip"
+              x1={x - 4}
+              y1={PLOT.top}
+              x2={x + 4}
+              y2={PLOT.top}
+              aria-hidden="true"
+            />
+            <line
+              className="motion-curve-editor__boundary-grip"
+              x1={x - 4}
+              y1={plotBottom}
+              x2={x + 4}
+              y2={plotBottom}
+              aria-hidden="true"
+            />
+            <rect
+              className="motion-curve-editor__boundary-hit"
+              x={x - 6}
+              y={PLOT.top}
+              width="12"
+              height={layout.plotHeight}
+              role="slider"
+              tabIndex={disabled ? -1 : 0}
+              aria-disabled={disabled || undefined}
+              aria-label={`Move the boundary between ${boundary.leftLabel} and ${boundary.rightLabel}`}
+              aria-orientation="horizontal"
+              aria-valuemin={valueMin}
+              aria-valuemax={valueMax}
+              aria-valuenow={boundary.time}
+              aria-valuetext={`${formatMs(boundary.time)} milliseconds. ${boundary.leftLabel} ${formatMs(boundary.leftDuration)} milliseconds, ${boundary.rightLabel} ${formatMs(boundary.rightDuration)} milliseconds.`}
+              onPointerDown={event => handleBoundaryPointerDown(event, boundary)}
+              onPointerMove={handlePointerMove}
+              onPointerUp={stopPointerDrag}
+              onPointerCancel={stopPointerDrag}
+              onLostPointerCapture={stopPointerDrag}
+              onKeyDown={event => handleBoundaryKeyDown(event, boundary.leftIndex, boundary.rightIndex)}
+              onBlur={stopPointerDrag}
+            />
+          </g>;
+        })}
+
         {layout.sections.flatMap(section => [0, 1].map(controlIndex => {
           const point = controlIndex === 0 ? section.handleOne : section.handleTwo;
           const time = section.curve[controlIndex * 2];
           const progress = section.curve[controlIndex * 2 + 1];
           const key = `${section.id}:${controlIndex}`;
-          return <g key={key} data-phase={section.id}>
-            <rect
-              className="motion-curve-editor__handle-hit"
-              x={section.startX + section.width * controlIndex / 2}
-              y={section.bandTop}
-              width={section.width / 2}
-              height={bandHeight}
-              onPointerDown={event => handlePointerDown(event, section.id, controlIndex)}
-              onPointerMove={handlePointerMove}
-              onPointerUp={stopPointerDrag}
-              onPointerCancel={stopPointerDrag}
-              onLostPointerCapture={stopPointerDrag}
-              aria-hidden="true"
-            />
-            <circle
-              className="motion-curve-editor__handle"
-              data-active={activeHandle === key ? 'true' : 'false'}
-              cx={point.x}
-              cy={point.y}
-              r="4.5"
-              role="button"
-              tabIndex={disabled ? -1 : 0}
-              aria-disabled={disabled || undefined}
-              aria-label={`${section.label} control point ${controlIndex + 1}. Time ${formatValue(time)}, progress ${formatValue(progress)}. Drag, or press arrow keys; hold Shift for larger steps.`}
-              onPointerDown={event => handlePointerDown(event, section.id, controlIndex)}
-              onPointerMove={handlePointerMove}
-              onPointerUp={stopPointerDrag}
-              onPointerCancel={stopPointerDrag}
-              onLostPointerCapture={stopPointerDrag}
-              onKeyDown={event => handleKeyDown(event, section.id, controlIndex)}
-              onFocus={() => setSelectedPhase(section.id)}
-              onBlur={stopPointerDrag}
-            />
-          </g>;
+          return <circle
+            key={key}
+            className="motion-curve-editor__handle"
+            data-phase={section.id}
+            data-active={activeHandle === key ? 'true' : 'false'}
+            cx={point.x}
+            cy={point.y}
+            r="4.5"
+            role="button"
+            tabIndex={disabled ? -1 : 0}
+            aria-disabled={disabled || undefined}
+            aria-label={`${section.label} control point ${controlIndex + 1}. Time ${formatValue(time)}, progress ${formatValue(progress)}. Drag, or press arrow keys; hold Shift for larger steps.`}
+            onPointerDown={event => handlePointerDown(event, section.id, controlIndex)}
+            onPointerMove={handlePointerMove}
+            onPointerUp={stopPointerDrag}
+            onPointerCancel={stopPointerDrag}
+            onLostPointerCapture={stopPointerDrag}
+            onKeyDown={event => handleKeyDown(event, section.id, controlIndex)}
+            onFocus={() => setSelectedPhase(section.id)}
+            onBlur={stopPointerDrag}
+          />;
         }))}
 
         <g className="motion-curve-editor__axis" aria-hidden="true">
           <text
             className="motion-curve-editor__axis-title"
-            x="18"
+            x="14"
             y={PLOT.top + layout.plotHeight / 2}
             textAnchor="middle"
-            transform={`rotate(-90 18 ${PLOT.top + layout.plotHeight / 2})`}
-          >Phase progress</text>
-          {[0, 1, 2, 3, 4].map(index => <text
-            key={`progress-${index}`}
-            className="motion-curve-editor__tick"
-            x={PLOT.left - 10}
-            y={plotBottom - index * bandHeight}
+            transform={`rotate(-90 14 ${PLOT.top + layout.plotHeight / 2})`}
+          >Motion phases</text>
+          {layout.sections.map(section => <text
+            key={`phase-label-${section.id}`}
+            className="motion-curve-editor__tick motion-curve-editor__tick--phase"
+            data-phase={section.id}
+            x={PLOT.left - 8}
+            y={(section.bandTop + section.bandBottom) / 2}
             textAnchor="end"
             dominantBaseline="middle"
-          >{index * 25}%</text>)}
+          >{section.label}</text>)}
           <text
             className="motion-curve-editor__axis-title"
             x={PLOT.left}
@@ -575,6 +780,7 @@ export default function MotionCurveEditor({ motion, onChange, disabled = false }
       {layout.sections.map(section => {
         const step = motion.steps[section.id];
         const durationKey = `${section.id}:duration`;
+        const liftKey = LIFT_DRAFT_KEY;
         return <fieldset
           key={section.id}
           className="motion-curve-editor__section-controls"
@@ -605,6 +811,24 @@ export default function MotionCurveEditor({ motion, onChange, disabled = false }
                 }}
               />
             </label>
+            {section.id === 'lift' && <label className="motion-curve-editor__control">
+              <span>Lift height <small>px</small></span>
+              <input
+                type="number"
+                inputMode="decimal"
+                min={BOTTLE_MOTION_BOUNDS.lift[0]}
+                max={BOTTLE_MOTION_BOUNDS.lift[1]}
+                step="0.5"
+                value={drafts[liftKey] ?? formatValue(motion.lift)}
+                disabled={disabled}
+                aria-label="Lift height in pixels"
+                onChange={event => changeLiftField(event.target.value)}
+                onBlur={() => clearDraft(liftKey)}
+                onKeyDown={event => {
+                  if (event.key === 'Enter') event.currentTarget.blur();
+                }}
+              />
+            </label>}
             {CURVE_FIELDS.map((field, componentIndex) => {
               const key = `${section.id}:curve:${componentIndex}`;
               return <label key={field.label} className="motion-curve-editor__control">
@@ -631,6 +855,6 @@ export default function MotionCurveEditor({ motion, onChange, disabled = false }
       })}
     </div>
 
-    <p className="motion-curve-editor__note">Each band is one phase of progress; section widths follow duration. Drag any handle, use arrow keys on a focused handle, or enter exact values. Return plays the same curves in reverse.</p>
+    <p className="motion-curve-editor__note">Each band is one motion phase; section widths follow duration. Drag a Bezier handle to shape a phase, or drag a labeled phase boundary to move time between two adjacent phases while keeping the total fixed. Use arrow keys on a focused handle or boundary, or enter exact values. Return plays the same curves in reverse.</p>
   </div>;
 }
