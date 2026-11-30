@@ -56,6 +56,12 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
   }
 
   function keyDown(event) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      drag.current = null;
+      close();
+      return;
+    }
     if (event.key !== 'Tab') return;
     const controls = [closeButton.current, panel.current.querySelector('[role="slider"]')];
     const index = controls.indexOf(document.activeElement);
@@ -86,7 +92,6 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
       </div>
       <p className="rotate-hint"><span aria-hidden="true">↔</span> Drag to rotate</p>
       <section className="wine-details">
-        <p className="eyebrow">MEET YOUR POUR</p>
         <h2 id="wine-name">{wine.name}</h2>
         <p className="wine-description">{wine.description}</p>
         <dl><div><dt>Style</dt><dd>{wine.style}</dd></div>{wine.region && <div><dt>Region</dt><dd>{wine.region}</dd></div>}{wine.vintage && <div><dt>Vintage</dt><dd>{wine.vintage}</dd></div>}</dl>

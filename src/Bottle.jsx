@@ -1,8 +1,13 @@
 import React, { useEffect, useRef } from 'react';
 import { MeshGradient } from '@paper-design/shaders-react';
 
-const facets = Array.from({ length: 32 }, (_, i) => i);
-const labelSlices = Array.from({ length: 9 }, (_, i) => i);
+// Adjacent strips share edge colors so lighting reads as smooth glass, not ribs.
+const glassColor = angle => `hsl(69 23% ${10 + 7 * Math.pow((Math.cos(angle - 0.7) + 1) / 2, 5)}%)`;
+const facets = Array.from({ length: 64 }, (_, i) => ({
+  angle: i * 5.625,
+  glass: `linear-gradient(90deg, ${glassColor((i - 0.5) / 64 * Math.PI * 2)}, ${glassColor((i + 0.5) / 64 * Math.PI * 2)})`,
+}));
+const labelSlices = Array.from({ length: 18 }, (_, i) => i);
 const shaderContext = { preserveDrawingBuffer: true };
 
 function WrappedLabel({ wine, reducedMotion }) {
@@ -10,7 +15,7 @@ function WrappedLabel({ wine, reducedMotion }) {
   const shader = useRef(null);
 
   useEffect(() => {
-    // One shader supplies a shared texture for all curved strips, not nine WebGL contexts.
+    // One shader supplies a shared texture for all curved strips.
     let captured = false;
     const capture = () => {
       if (reducedMotion && captured) return;
@@ -28,8 +33,8 @@ function WrappedLabel({ wine, reducedMotion }) {
       <MeshGradient {...wine.label} speed={reducedMotion ? 0 : 0.12} webGlContextAttributes={shaderContext} minPixelRatio={1} maxPixelCount={48000} style={{ width: 200, height: 234 }} />
     </div>
     {[false, true].map(back => labelSlices.map(i =>
-      <div className="label-strip" key={`${back}-${i}`} style={{ transform: `rotateY(${(back ? 180 : 0) + (i - 4) * 11.25}deg) translateZ(55.4px)` }}>
-        <div className={`label ${back ? 'label-back' : 'label-front'}`} style={{ left: `${-i * 11.1}px` }}>
+      <div className="label-strip" key={`${back}-${i}`} style={{ transform: `rotateY(${(back ? 180 : 0) + (i - 8.5) * 5.625}deg) translateZ(55.4px)` }}>
+        <div className={`label ${back ? 'label-back' : 'label-front'}`} style={{ left: `${-i * 5.55}px` }}>
           {back ? <>
             <span className="label-eyebrow">{wine.name}</span>
             <span className="back-flower">✳</span>
@@ -50,7 +55,7 @@ function WrappedLabel({ wine, reducedMotion }) {
 
 export default function Bottle({ wine, revealed = false, reducedMotion = false, rotation = 0 }) {
   return <div className="bottle" style={{ transform: `rotateY(${rotation}deg)` }} aria-hidden="true">
-    {facets.map(i => <div className="bottle-facet" key={i} style={{ '--angle': `${i * 11.25}deg`, '--glass': `hsl(69 25% ${9 + 8 * Math.pow(Math.cos(i / 32 * Math.PI * 2 - 0.7), 8)}%)` }}>
+    {facets.map(({ angle, glass }) => <div className="bottle-facet" key={angle} style={{ '--angle': `${angle}deg`, '--glass': glass }}>
       <i className="body-glass" /><i className="shoulder-glass" /><i className="neck-glass" /><i className="foil" />
     </div>)}
     <div className="bottle-base"><span /></div>

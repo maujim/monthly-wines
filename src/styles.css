@@ -26,20 +26,20 @@ h1 > span { color: #9a603b; }
 .cellar-footer p { font-size: 8px; letter-spacing: 1.7px; text-align: center; line-height: 1.9; color: #958b7b; white-space: nowrap; }
 .footer-rule { height: 1px; background: #d9d1c1; flex: 1; }
 
-/* A single hollow-looking, faceted glass shape, anchored at its base. */
+/* Narrow overlapping glass strips with continuous lighting hide polygon seams. */
 .bottle, .bottle-facet { position: absolute; width: 0; height: 0; transform-style: preserve-3d; }
 .bottle-facet { transform: rotateY(var(--angle)); }
 .bottle-facet i { position: absolute; display: block; backface-visibility: hidden; background: var(--glass); }
-.body-glass { width: 11.1px; height: 230px; left: -5.55px; top: -230px; transform: translateZ(55px); background: linear-gradient(0deg, #ffffff08, transparent 10%, #fff1 85%, #0002), var(--glass) !important; }
-.shoulder-glass { width: 11.1px; height: 78px; left: -5.55px; top: -308px; transform-origin: bottom center; transform: translateZ(55px) rotateX(29deg); clip-path: polygon(32% 0, 68% 0, 100% 100%, 0 100%); }
-.neck-glass { width: 3.8px; height: 79px; left: -1.9px; top: -371px; transform: translateZ(17.5px); }
-.foil { width: 4.1px; height: 47px; left: -2.05px; top: -380px; transform: translateZ(19px); background: linear-gradient(#62553d 0 3%, #343426 4% 12%, #5c503c 13% 15%, #333428 16% 92%, #817354 93% 96%, #3b3a2a 97%) !important; }
+.body-glass { width: 5.55px; height: 230px; left: -2.775px; top: -230px; transform: translateZ(55px); background: linear-gradient(0deg, #ffffff08, transparent 10%, #fff1 85%, #0002), var(--glass) !important; }
+.shoulder-glass { width: 5.55px; height: 78px; left: -2.775px; top: -308px; transform-origin: bottom center; transform: translateZ(55px) rotateX(29deg); clip-path: polygon(32% 0, 68% 0, 100% 100%, 0 100%); }
+.neck-glass { width: 1.9px; height: 79px; left: -.95px; top: -371px; transform: translateZ(17.5px); }
+.foil { width: 2.05px; height: 47px; left: -1.025px; top: -380px; transform: translateZ(19px); background: linear-gradient(#62553d 0 3%, #343426 4% 12%, #5c503c 13% 15%, #333428 16% 92%, #817354 93% 96%, #3b3a2a 97%) !important; }
 .bottle-base { position: absolute; width: 112px; height: 112px; left: -56px; top: -56px; border-radius: 50%; transform: rotateX(-90deg); backface-visibility: hidden; background: radial-gradient(circle at 39% 32%, #616749 0, #343d26 30%, #1c2618 55%, #4c5236 65%, #151e13 69%, #5d6145 73%, #292e20 80%, #151d14 85%); box-shadow: inset 3px 3px 5px #a1a78455, inset -3px -4px 4px #080e09aa; border: 1px solid #8b8a5a55; }
 .bottle-base span { position: absolute; inset: 24px; border-radius: 50%; border: 1px solid #a4a07833; background: radial-gradient(circle at 60% 66%, #0d160b99, #43503266 65%, #818a5655); box-shadow: 2px 3px 8px #030b0866, inset 2px 3px 7px #b1ae6230; }
 .bottle-top { position: absolute; width: 38px; height: 38px; left: -19px; top: -399px; border-radius: 50%; transform: rotateX(90deg); background: #4d4833; backface-visibility: hidden; }
 .label-wrap { position: absolute; width: 0; height: 0; transform-style: preserve-3d; }
 .shader-source { position: absolute; width: 200px; height: 234px; opacity: 0; pointer-events: none; }
-.label-strip { position: absolute; left: -5.55px; top: -208px; width: 11.2px; height: 168px; overflow: hidden; backface-visibility: hidden; background: #f7eed7; }
+.label-strip { position: absolute; left: -2.775px; top: -208px; width: 5.65px; height: 168px; overflow: hidden; backface-visibility: hidden; background: #f7eed7; }
 .label { position: absolute; width: 99.9px; height: 168px; top: 0; background: #f7eed7; overflow: hidden; text-align: center; color: #302c26; }
 .label-art { position: absolute; inset: 0 0 51px; background-image: var(--label-art); background-size: 100% 100%; }
 .label-eyebrow { position: relative; display: block; font-size: 5px; letter-spacing: 1.3px; margin-top: 10px; font-weight: 600; }
@@ -63,7 +63,6 @@ h1 > span { color: #9a603b; }
 .rotate-hint { text-align: center; color: #9a8c78; font-size: 10px; letter-spacing: .4px; margin: 11px 0 34px; }
 .rotate-hint span { font-size: 19px; vertical-align: -1px; margin-right: 5px; }
 .wine-details { border-top: 1px solid #d8cfc0; padding-top: 21px; }
-.wine-details .eyebrow { color: #9a603b; font-size: 8px; }
 h2 { font-family: 'Manrope', sans-serif; font-size: 37px; font-weight: 500; line-height: 1.2; letter-spacing: -1.8px; margin: 10px 0 17px; }
 .wine-description { font-size: 14px; line-height: 1.8; color: #7d7263; }
 dl { margin: 24px 0 0; font-size: 12px; }
