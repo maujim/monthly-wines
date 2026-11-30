@@ -26,9 +26,9 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
     const rect = carrier.current.getBoundingClientRect();
     const dx = origin.x - rect.x;
     const dy = origin.y - rect.y;
-    const parked = `translate3d(${dx}px, ${dy}px, 0) scale(.78) rotateX(90deg)`;
-    const pulled = `translate3d(${dx}px, ${dy - 26}px, 100px) scale(1.12) rotateX(90deg)`;
-    const upright = 'translate3d(0, 0, 0) scale(1) rotateX(0deg)';
+    const parked = `translate3d(${dx}px, ${dy}px, 0) scale(.78)`;
+    const pulled = `translate3d(${dx}px, ${dy - 26}px, 100px) scale(1.12)`;
+    const upright = 'translate3d(0, 0, 0) scale(1)';
     const frames = returning
       ? [{ transform: upright }, { transform: pulled, offset: .7 }, { transform: parked }]
       : [{ transform: parked }, { transform: pulled, offset: .35 }, { transform: upright }];
@@ -88,7 +88,7 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
         onPointerMove={event => { if (drag.current) setRotation(drag.current.rotation + (event.clientX - drag.current.x) * 1.2); }}
         onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
         <div className="bottle-shadow" />
-        <div ref={carrier} className="bottle-carrier"><Bottle wine={wine} revealed reducedMotion={reducedMotion} rotation={rotation} /></div>
+        <div ref={carrier} className="bottle-carrier"><Bottle wine={wine} revealed reducedMotion={reducedMotion} rotation={rotation} motion={phase} /></div>
       </div>
       <p className="rotate-hint"><span aria-hidden="true">↔</span> Drag to rotate</p>
       <section className="wine-details">

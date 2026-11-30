@@ -1,1 +1,1 @@
-{"name":"the-cellar","private":true,"type":"module","scripts":{"dev":"vite","build":"vite build","preview":"vite preview"},"dependencies":{"@paper-design/shaders-react":"^0.0.71","react":"^19.1.0","react-dom":"^19.1.0"},"devDependencies":{"vite":"^7.0.0"}}
+{"name":"the-cellar","private":true,"type":"module","scripts":{"dev":"vite","build":"vite build","preview":"vite preview"},"dependencies":{"@paper-design/shaders-react":"^0.0.71","react":"^19.1.0","react-dom":"^19.1.0","three":"^0.187.0"},"devDependencies":{"vite":"^7.0.0"}}
