@@ -10,7 +10,7 @@ Monthly wines is a standalone wine-event experience: guests choose one of six un
 
 React's `Bottle` component bridges to `createBottleScene()` in `src/bottle-scene.js`. The renderer owns Three.js geometry, materials, textures, quaternion rotation, and animation frames. A hidden `MeshGradient` canvas supplies artwork to curved label textures. Labels use unlit materials to preserve their colors. Recess bottles render once; revealed bottles update artwork, respecting reduced motion. Preserve explicit GPU disposal and effect cleanup.
 
-WineView has bottom pill actions: Return to cellar and More info. `showBack(onComplete)` owns the three-turn reveal into an upright back-label pose; rotation is locked only during that animation. Return/Escape can cancel it. Keep the `info` phase separate from opening/closing carrier travel.
+WineView has bottom pill actions: outlined Return to cellar and dark More info. Initial focus goes to the dialog, not a button; keep visible focus indicators for keyboard navigation. `showBack(onComplete)` owns the three-turn reveal into an upright back-label pose; rotation is locked only during that animation. Return/Escape can cancel it. Keep the `info` phase separate from opening/closing carrier travel.
 
 ## Key Directories
 

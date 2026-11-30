@@ -31,6 +31,7 @@ function useReducedMotion() {
 }
 
 function WineView({ wine, origin, onClose, reducedMotion }) {
+  const dialog = useRef(null);
   const stage = useRef(null);
   const carrier = useRef(null);
   const returnButton = useRef(null);
@@ -51,7 +52,7 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
   }, []);
 
   useLayoutEffect(() => {
-    returnButton.current.focus({ preventScroll: true });
+    dialog.current.focus({ preventScroll: true });
   }, []);
 
   useLayoutEffect(() => {
@@ -128,7 +129,7 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
     controls[next].focus();
   }
 
-  return <div className={`wine-overlay ${phase}`} role="dialog" aria-modal="true" aria-labelledby="wine-name" onKeyDown={keyDown}>
+  return <div ref={dialog} className={`wine-overlay ${phase}`} role="dialog" tabIndex={-1} aria-modal="true" aria-labelledby="wine-name" onKeyDown={keyDown}>
     <div className="wine-sheet">
       <div ref={stage} className="bottle-stage" role="group" tabIndex={0} aria-busy={phase === 'info'} aria-label={phase === 'info' ? 'Turning bottle to the back label. Rotation will be available when finished.' : 'Rotate bottle freely. Drag in any direction, use arrow keys, or press Home to reset.'} aria-roledescription="3D model"
         onKeyDown={event => {
