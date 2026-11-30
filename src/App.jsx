@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Bottle from './Bottle';
-import { BOTTLE_TRANSITION } from './bottle-scene';
+import BottleStudio from './BottleStudio';
+import Cellar from './Cellar';
+import ViewerDebug from './ViewerDebug';
+import { BOTTLE_TRANSITION } from './bottle-model';
 import { collection, defaultWine } from './data';
 import { DEFAULT_WINE_PATH, winePath } from './routes';
 
@@ -30,10 +33,22 @@ function useReducedMotion() {
   return reduced;
 }
 
-function WineView({ wine, origin, onClose, reducedMotion, infoAnimationStyle }) {
+function useWideViewport() {
+  const [wide, setWide] = useState(() => matchMedia('(min-width: 900px)').matches);
+  useEffect(() => {
+    const media = matchMedia('(min-width: 900px)');
+    const change = () => setWide(media.matches);
+    media.addEventListener('change', change);
+    return () => media.removeEventListener('change', change);
+  }, []);
+  return wide;
+}
+
+function WineView({ wine, origin, onClose, reducedMotion, infoAnimationStyle, sharedScene, orientation }) {
   const dialog = useRef(null);
   const stage = useRef(null);
   const carrier = useRef(null);
+  const sceneLayer = useRef(null);
   const returnButton = useRef(null);
   const infoButton = useRef(null);
   const activePointer = useRef(null);
@@ -45,24 +60,67 @@ function WineView({ wine, origin, onClose, reducedMotion, infoAnimationStyle }) 
   const [pickupElapsedMs, setPickupElapsedMs] = useState(0);
   const canRotate = phase === 'open';
   const canReturn = canRotate || phase === 'info';
+  const controls = () => sharedScene?.current ?? model.current;
 
   useLayoutEffect(() => {
     const fit = () => {
       const scale = 0.91 * Math.max(0.1, Math.min((stage.current.clientHeight - 24) / 400, (stage.current.clientWidth - 12) / 180));
       carrier.current.style.setProperty('--view-scale', scale);
+      const controller = sharedScene?.current;
+      if (!controller) return;
+      const base = carrier.current.getBoundingClientRect();
+      controller.setViewTarget({ x: base.x, y: base.y, scale });
     };
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(stage.current);
     return () => observer.disconnect();
-  }, []);
+  }, [sharedScene]);
 
   useLayoutEffect(() => {
     dialog.current.focus({ preventScroll: true });
   }, []);
 
   useLayoutEffect(() => {
+    const controller = sharedScene?.current;
+    if (!controller || !sceneLayer.current) return;
+    controller.mount(sceneLayer.current);
+    return () => {
+      controller.cancelTransition();
+      controller.mount(null);
+    };
+  }, [sharedScene]);
+
+  useLayoutEffect(() => {
+    if (!sharedScene?.current || (phase !== 'open' && phase !== 'info')) return;
+    sharedScene.current.setMotion(phase);
+  }, [phase, sharedScene]);
+
+  useLayoutEffect(() => {
     if (!origin || (phase !== 'opening' && phase !== 'closing')) return;
+    const controller = sharedScene?.current;
+    if (sharedScene) {
+      if (!controller) return;
+      if (phase === 'closing') {
+        controller.transition('closing', onClose);
+        return () => controller.cancelTransition();
+      }
+      const base = carrier.current.getBoundingClientRect();
+      const scale = Number(carrier.current.style.getPropertyValue('--view-scale')) || 1;
+      controller.setViewTarget({ x: base.x, y: base.y, scale });
+      setPickupElapsedMs(0);
+      const startedAt = performance.now();
+      const timer = setInterval(() => setPickupElapsedMs(performance.now() - startedAt), 100);
+      controller.transition('opening', elapsedMs => {
+        clearInterval(timer);
+        setPickupElapsedMs(elapsedMs);
+        setPhase('open');
+      });
+      return () => {
+        clearInterval(timer);
+        controller.cancelTransition();
+      };
+    }
     const returning = phase === 'closing';
     let timer;
     const target = returning ? bottleOrigin(origin.button) : origin;
@@ -105,10 +163,10 @@ function WineView({ wine, origin, onClose, reducedMotion, infoAnimationStyle }) 
       animation.onfinish = null;
       animation.cancel();
     };
-  }, [phase, origin, onClose]);
+  }, [phase, origin, onClose, sharedScene]);
 
   const endDrag = useCallback(() => {
-    model.current.endRotation();
+    controls().endRotation();
     const pointer = activePointer.current;
     activePointer.current = null;
     if (pointer !== null && stage.current.hasPointerCapture(pointer)) stage.current.releasePointerCapture(pointer);
@@ -130,7 +188,7 @@ function WineView({ wine, origin, onClose, reducedMotion, infoAnimationStyle }) 
   function showInfo() {
     if (!canRotate) return;
     endDrag();
-    const result = model.current.showBack(infoAnimationStyle, elapsedMs => {
+    const result = controls().showBack(infoAnimationStyle, elapsedMs => {
       setInfoResult({ state: 'completed', elapsedMs });
       setPhase('open');
     });
@@ -145,36 +203,38 @@ function WineView({ wine, origin, onClose, reducedMotion, infoAnimationStyle }) 
       return;
     }
     if (event.key !== 'Tab') return;
-    const controls = [stage.current, returnButton.current, infoButton.current].filter(control => !control.disabled && control.tabIndex >= 0);
-    const index = controls.indexOf(document.activeElement);
+    const focusable = [stage.current, returnButton.current, infoButton.current].filter(control => !control.disabled && control.tabIndex >= 0);
+    const index = focusable.indexOf(document.activeElement);
     event.preventDefault();
-    if (!controls.length) {
+    if (!focusable.length) {
       dialog.current.focus({ preventScroll: true });
       return;
     }
-    const next = index < 0 ? (event.shiftKey ? controls.length - 1 : 0) : (index + (event.shiftKey ? -1 : 1) + controls.length) % controls.length;
-    controls[next].focus();
+    const next = index < 0 ? (event.shiftKey ? focusable.length - 1 : 0) : (index + (event.shiftKey ? -1 : 1) + focusable.length) % focusable.length;
+    focusable[next].focus();
   }
 
   return <div ref={dialog} className={`wine-overlay ${phase}`} role="dialog" tabIndex={-1} aria-modal="true" aria-labelledby="wine-name" onKeyDown={keyDown}>
+    {sharedScene && <div ref={sceneLayer} className="wine-scene-layer" aria-hidden="true" />}
     {origin && phase !== 'closing' && <output className="pickup-debug" aria-label="Pickup elapsed time" aria-live="off">PICKUP {pickupElapsedMs.toFixed(0)} ms{phase !== 'opening' && ' · FINAL'}</output>}
+    {wine === defaultWine && <ViewerDebug phase={phase} infoResult={infoResult} />}
     <div className="wine-sheet">
       <div ref={stage} className="bottle-stage" role="group" tabIndex={canRotate ? 0 : -1} aria-busy={!canRotate} aria-label={canRotate ? 'Rotate bottle freely. Drag in any direction, use arrow keys, or press Home to reset.' : phase === 'info' ? 'Turning bottle to the back label. Rotation will be available when finished.' : 'Moving bottle. Rotation will be available when finished.'} aria-roledescription="3D model"
         onKeyDown={event => {
           if (!canRotate) return;
           if (event.key === 'Home') {
             event.preventDefault();
-            model.current.resetRotation();
+            controls().resetRotation();
             return;
           }
           const direction = { ArrowLeft: [-20, 0], ArrowRight: [20, 0], ArrowUp: [0, -20], ArrowDown: [0, 20] }[event.key];
           if (!direction) return;
           event.preventDefault();
-          model.current.rotateBy(...direction);
+          controls().rotateBy(...direction);
         }}
         onPointerDown={event => {
           if (!canRotate || !event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0)) return;
-          model.current.beginRotation(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect());
+          controls().beginRotation(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect());
           event.currentTarget.setPointerCapture(event.pointerId);
           activePointer.current = event.pointerId;
           event.currentTarget.dataset.dragging = 'true';
@@ -186,11 +246,13 @@ function WineView({ wine, origin, onClose, reducedMotion, infoAnimationStyle }) 
             endDrag();
             return;
           }
-          model.current.rotateTo(event.clientX, event.clientY);
+          controls().rotateTo(event.clientX, event.clientY);
         }}
         onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag}>
-        <div className="bottle-shadow" />
-        <div ref={carrier} className="bottle-carrier"><Bottle ref={model} wine={wine} revealed reducedMotion={reducedMotion} motion={phase} /></div>
+        {!sharedScene && <div className="bottle-shadow" />}
+        <div ref={carrier} className="bottle-carrier">
+          {!sharedScene && <Bottle ref={model} wine={wine} revealed reducedMotion={reducedMotion} motion={phase} orientation={orientation} />}
+        </div>
       </div>
       <section className="wine-details">
         <h2 id="wine-name">{wine.name}</h2>
@@ -211,11 +273,16 @@ export default function App() {
   const [view, setView] = useState(routeFromLocation);
   const [infoAnimationStyle, setInfoAnimationStyle] = useState('shortest');
   const [cellarStyle, setCellarStyle] = useState('wood');
+  const [bottleOrientation, setBottleOrientation] = useState('base');
   const settingsDialog = useRef(null);
+  const rack = useRef(null);
+  const scene = useRef(null);
   const slots = useRef(new Map());
   const returnFocus = useRef(null);
   const reducedMotion = useReducedMotion();
+  const wideViewport = useWideViewport();
   const selected = view.state === 'wine';
+  const studio = selected && view.wine === defaultWine && wideViewport;
   const cellarVisible = view.state === 'cellar' || Boolean(view.origin);
 
   useEffect(() => {
@@ -228,7 +295,7 @@ export default function App() {
   }, [view]);
 
   useLayoutEffect(() => {
-    if (!selected) return;
+    if (!selected || studio) return;
     const scrollY = window.scrollY;
     document.body.style.position = 'fixed';
     document.body.style.top = `-${scrollY}px`;
@@ -239,7 +306,7 @@ export default function App() {
       document.body.style.width = '';
       window.scrollTo(0, scrollY);
     };
-  }, [selected]);
+  }, [selected, studio]);
 
   useLayoutEffect(() => {
     const observer = new ResizeObserver(entries => {
@@ -261,8 +328,11 @@ export default function App() {
   function open(wine) {
     if (selected) return;
     const button = slots.current.get(wine.id);
+    const origin = cellarStyle === 'clay'
+      ? { ...scene.current.origin(wine.id), button }
+      : bottleOrigin(button);
     history.pushState(null, '', winePath(wine));
-    setView({ state: 'wine', wine, origin: bottleOrigin(button) });
+    setView({ state: 'wine', wine, origin });
   }
 
   function close() {
@@ -275,6 +345,8 @@ export default function App() {
     setView({ state: 'cellar' });
   }
 
+  const sharedScene = cellarStyle === 'clay' && view.origin ? scene : null;
+
   return <>
     {cellarVisible && <>
       <main className={`cellar ${selected ? 'is-dimmed' : ''}`} inert={selected}>
@@ -286,14 +358,14 @@ export default function App() {
             {collection.eventName && <p className="event-name">{collection.eventName}</p>}
             {collection.intro && <p className="intro">{collection.intro}</p>}
           </header>
-          <div className="rack" data-cellar-style={cellarStyle} aria-label="Unidentified wine bottles">
+          <div ref={rack} className="rack" data-cellar-style={cellarStyle} aria-label="Unidentified wine bottles">
             {collection.wines.map((wine, i) => <button
               className={`slot ${selected && view.wine.id === wine.id ? 'is-empty' : ''}`}
               key={wine.id}
               ref={element => { if (element) slots.current.set(wine.id, element); else slots.current.delete(wine.id); }}
               aria-label={`Pull out bottle ${['one', 'two', 'three', 'four', 'five', 'six'][i] || i + 1}`}
               onClick={() => open(wine)}>
-              <span className="recess" /><span className="resting-bottle"><Bottle wine={wine} /></span>
+              {cellarStyle !== 'clay' && <><span className="recess" /><span className="resting-bottle"><Bottle wine={wine} orientation={bottleOrientation} /></span></>}
             </button>)}
           </div>
         </section>
@@ -305,8 +377,13 @@ export default function App() {
         <label htmlFor="cellar-style">Cellar style</label>
         <select id="cellar-style" value={cellarStyle} onChange={event => setCellarStyle(event.target.value)}>
           <option value="wood">Wooden cubbies</option>
-          <option value="clay">Terracotta hexagons</option>
+          <option value="clay">Terracotta honeycomb</option>
           <option value="arches">Original arches</option>
+        </select>
+        <label htmlFor="bottle-orientation">Bottle orientation</label>
+        <select id="bottle-orientation" value={bottleOrientation} onChange={event => setBottleOrientation(event.target.value)}>
+          <option value="base">Base facing out (default)</option>
+          <option value="neck">Neck facing out</option>
         </select>
         <label htmlFor="info-animation-style">Info animation style</label>
         <select id="info-animation-style" value={infoAnimationStyle} onChange={event => setInfoAnimationStyle(event.target.value)}>
@@ -315,7 +392,17 @@ export default function App() {
         </select>
       </dialog>
     </>}
+    {cellarVisible && cellarStyle === 'clay' && <Cellar
+      ref={scene}
+      wines={collection.wines}
+      rack={rack}
+      slots={slots}
+      selectedWine={selected && view.origin ? view.wine : null}
+      reducedMotion={reducedMotion}
+      orientation={bottleOrientation}
+    />}
     {view.state === 'not-found' && <main className="cellar cellar-landing"><h1>Wine not found.</h1><p><a href="/">Back to the cellar</a></p></main>}
-    {selected && <WineView key={view.wine.id} wine={view.wine} origin={view.origin} onClose={close} reducedMotion={reducedMotion} infoAnimationStyle={infoAnimationStyle} />}
+    {studio && <BottleStudio wine={view.wine} onClose={close} reducedMotion={reducedMotion} infoAnimationStyle={infoAnimationStyle} orientation={bottleOrientation} />}
+    {selected && !studio && <WineView key={view.wine.id} wine={view.wine} origin={view.origin} onClose={close} reducedMotion={reducedMotion} infoAnimationStyle={infoAnimationStyle} sharedScene={sharedScene} orientation={bottleOrientation} />}
   </>;
 }

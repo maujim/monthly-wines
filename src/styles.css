@@ -32,31 +32,25 @@ h1 > span { color: #9a603b; }
 .cellar-footer { height: clamp(140px, 24vw, 370px); display: flex; justify-content: center; align-items: flex-end; overflow: hidden; }
 .footer-wordmark { flex: none; margin: 0; transform: translateY(.23em); font-family: 'Manrope', sans-serif; font-size: min(16vw, 340px); line-height: .8; font-weight: 500; letter-spacing: -.08em; white-space: nowrap; color: #a69b88; opacity: .55; -webkit-mask-image: linear-gradient(#000 0%, #0009 58%, transparent 100%); mask-image: linear-gradient(#000 0%, #0009 58%, transparent 100%); }
 
-/* Both material racks keep the slot centers used by the bottle pickup path. */
-.rack:where([data-cellar-style='wood'], [data-cellar-style='clay']) {
+/* The wooden rack keeps the slot centers used by the bottle pickup path. */
+.rack[data-cellar-style='wood'] {
   position: relative;
   isolation: isolate;
   flex-basis: 444px;
+  --rack-material: repeating-linear-gradient(2deg, #d6a16b12 0 1px, #24130d24 1px 3px, transparent 3px 7px), repeating-linear-gradient(177deg, transparent 0 11px, #e1aa7720 12px, #1e100c55 13px, transparent 15px 23px), linear-gradient(90deg, #493023, #795036 28%, #513225 53%, #82553a 78%, #452a20);
+  background: var(--rack-material);
 }
-.rack:where([data-cellar-style='wood'], [data-cellar-style='clay'])::before {
+.rack[data-cellar-style='wood']::before {
   content: '';
   position: absolute;
   inset: -12px;
   z-index: -1;
   pointer-events: none;
   background: var(--rack-material);
-}
-.rack:where([data-cellar-style='wood'], [data-cellar-style='clay']) .slot {
-  container-type: size;
-}
-.rack[data-cellar-style='wood'] {
-  --rack-material: repeating-linear-gradient(2deg, #d6a16b12 0 1px, #24130d24 1px 3px, transparent 3px 7px), repeating-linear-gradient(177deg, transparent 0 11px, #e1aa7720 12px, #1e100c55 13px, transparent 15px 23px), linear-gradient(90deg, #493023, #795036 28%, #513225 53%, #82553a 78%, #452a20);
-  background: var(--rack-material);
-}
-.rack[data-cellar-style='wood']::before {
   border: 1px solid #352219;
   box-shadow: inset 0 2px 1px #c0926480, inset 2px 0 2px #ba895d40, inset -2px -3px 3px #24160eb3, 0 3px 7px #30201526;
 }
+.rack[data-cellar-style='wood'] .slot { container-type: size; }
 .rack[data-cellar-style='wood']::after {
   content: '';
   position: absolute;
@@ -91,49 +85,51 @@ h1 > span { color: #9a603b; }
   clip-path: polygon(0 100%, 12% 0, 88% 0, 100% 100%);
   background: repeating-linear-gradient(88deg, transparent 0 5px, #2a180d55 6px, transparent 7px 12px), linear-gradient(#432b18, #9b6a3e 90%, #bd8d58);
 }
+/* Clay geometry lives in the shared scene; buttons are projected hit areas only. */
 .rack[data-cellar-style='clay'] {
-  --clay-hexagon: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%);
-  --rack-material: radial-gradient(ellipse at 22% 38%, #4c241a55 0 .65px, transparent 1.1px) 0 0 / 5px 7px, radial-gradient(ellipse at 70% 65%, #f3c49366 0 .7px, transparent 1.3px) 0 0 / 7px 5px, repeating-linear-gradient(118deg, #6735210d 0 2px, transparent 2px 5px), linear-gradient(125deg, #c78a60, #b9754e 36%, #ce9268 66%, #ae6847);
-  background: var(--rack-material);
+  display: block;
+  position: relative;
+  flex: 0 1 auto;
+  width: 100%;
+  min-height: 0;
+  max-height: 100%;
+  aspect-ratio: var(--clay-rack-ratio, .6);
+  margin: auto 0 0;
+  background: none;
 }
-.rack[data-cellar-style='clay']::before {
-  border: 1px solid #995a3e;
-  border-radius: 3px;
-  box-shadow: inset 1px 2px 2px #f0bd8a99, inset -1px -2px 2px #693b2c66, 0 3px 6px #51352226;
-}
-.rack[data-cellar-style='clay'] .recess {
-  width: min(100cqw, 100cqh);
-  height: min(100cqw, 100cqh);
-  border-radius: 0;
-  clip-path: var(--clay-hexagon);
-  background: linear-gradient(145deg, #f3c49380, transparent 40%, #713c2b66), var(--rack-material);
-  box-shadow: none;
-}
-.rack[data-cellar-style='clay'] .recess::before {
-  content: '';
+.rack[data-cellar-style='clay'] .slot {
   position: absolute;
-  inset: 7%;
-  clip-path: var(--clay-hexagon);
-  background: radial-gradient(ellipse at 50% 95%, #9c6741 0, #65412a 17%, transparent 49%), radial-gradient(ellipse at 50% 35%, #21100c 20%, #341b12 58%, #663b27 88%, #a36b45);
+  z-index: 2;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
 }
-.rack[data-cellar-style='clay'] .recess::after {
-  inset: 7%;
-  height: auto;
-  border-radius: 0;
-  clip-path: var(--clay-hexagon);
-  background: linear-gradient(to top, #e0a16a99, #9c674133 12%, transparent 28%);
-}
+.rack[data-cellar-style='clay'] .slot:focus-visible { outline-offset: -4px; }
 
 /* The canvas is anchored at the bottle base, shared by recess and reveal views. */
 .bottle { position: absolute; width: 0; height: 0; pointer-events: none; }
 .bottle-canvas { position: absolute; left: calc(var(--bottle-width) / -2); top: calc(-1 * var(--bottle-above-base)); width: var(--bottle-width); height: var(--bottle-height); }
 .bottle-canvas canvas { display: block; width: 100%; height: 100%; }
 .shader-source { position: absolute; width: 200px; height: 234px; opacity: 0; pointer-events: none; }
+.cellar-artwork { left: 0; top: 0; }
+.cellar-scene-home { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
+.cellar-scene-home canvas, .wine-scene-layer canvas { display: block; }
 
 .wine-overlay { position: fixed; inset: 0; z-index: 10; overflow: hidden; overscroll-behavior: contain; background: #f3efe5; transition: background .6s; }
 .wine-overlay:focus { outline: none; }
+.wine-scene-layer { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
 .pickup-debug { position: absolute; z-index: 2; top: max(12px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); padding: 8px 12px; border: 3px solid #e00000; background: #fff; color: #d00000; font-size: clamp(22px, 5vw, 32px); font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.2; text-align: center; pointer-events: none; }
-.wine-sheet { position: relative; max-width: 430px; height: 100%; height: 100dvh; display: grid; grid-template-rows: minmax(0, 1fr) auto; margin: 0 auto; padding: max(8px, env(safe-area-inset-top)) 27px max(24px, env(safe-area-inset-bottom)); }
+.viewer-debug { position: fixed; z-index: 3; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); width: max-content; max-width: calc(100% - 24px); padding: 9px 11px; border: 1px solid #7d5a40; border-radius: 9px; background: #f3efe5e0; color: #4b3829; font-size: 11px; line-height: 1.5; pointer-events: none; box-shadow: 0 4px 18px #332e2524; }
+.viewer-debug-heading { margin: 0 0 3px; font-weight: 700; letter-spacing: .01em; }
+.viewer-debug-state { display: flex; align-items: center; gap: 6px; margin: 0; }
+.viewer-debug-ping { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #c62424; }
+.viewer-debug-ping.is-active { animation: viewer-debug-pulse 1s ease-out infinite; }
+.viewer-debug-number { font-variant-numeric: tabular-nums; }
+@keyframes viewer-debug-pulse { 0% { box-shadow: 0 0 0 0 #c6242466; } 100% { box-shadow: 0 0 0 6px transparent; } }
+.wine-sheet { position: relative; z-index: 1; max-width: 430px; height: 100%; height: 100dvh; display: grid; grid-template-rows: minmax(0, 1fr) auto; margin: 0 auto; padding: max(8px, env(safe-area-inset-top)) 27px max(24px, env(safe-area-inset-bottom)); }
 .bottle-stage { position: relative; min-height: 0; perspective: 1100px; touch-action: none; cursor: grab; user-select: none; }
 .bottle-stage[data-dragging] { cursor: grabbing; }
 .bottle-stage[aria-busy="true"] { cursor: progress; }
@@ -156,4 +152,4 @@ h2 { font-family: 'Manrope', sans-serif; font-size: clamp(25px, 4svh, 34px); fon
 .opening .bottle-shadow, .closing .bottle-shadow { opacity: 0; }
 .bottle-shadow { transition: opacity .5s; }
 @media (max-width: 350px) { .cellar-landing { --cellar-min-inset: 20px; } .wine-sheet { padding-left: 20px; padding-right: 20px; } }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } .viewer-debug-ping.is-active { animation: none; } }
