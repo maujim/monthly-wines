@@ -134,17 +134,16 @@ export default function App() {
     <main className={`cellar ${selected ? 'is-dimmed' : ''}`} inert={selected}>
       <header className="cellar-header">
         <div className="brand-mark" aria-hidden="true">✳</div>
-        <p className="eyebrow">GOOD WINE. A LITTLE MYSTERY.</p>
         <h1>{collection.title}<span aria-hidden="true">.</span></h1>
         {collection.eventName && <p className="event-name">{collection.eventName}</p>}
-        <p className="intro">{collection.intro || <>Pick a bottle. Pull it out.<br />See what speaks to you.</>}</p>
+        {collection.intro && <p className="intro">{collection.intro}</p>}
       </header>
       <div className="rack" aria-label="Unidentified wine bottles">
         {collection.wines.map((wine, i) => <button className={`slot ${selected && view.wine.id === wine.id ? 'is-empty' : ''}`} key={wine.id} ref={element => { if (element) slots.current.set(wine.id, element); else slots.current.delete(wine.id); }} aria-label={`Pull out bottle ${['one', 'two', 'three', 'four', 'five', 'six'][i] || i + 1}`} onClick={() => open(wine)}>
           <span className="recess" /><span className="resting-bottle"><Bottle wine={wine} /></span>
         </button>)}
       </div>
-      <footer className="cellar-footer"><span className="footer-rule" /><p>NO WRONG CHOICES.<br />JUST NEW FAVOURITES.</p><span className="footer-rule" /></footer>
+      <footer className="cellar-footer"><span className="footer-rule" /><p>monthly wines</p><span className="footer-rule" /></footer>
     </main>
     {selected && <WineView key={view.wine.id} wine={view.wine} origin={view.origin} onClose={close} reducedMotion={reducedMotion} />}
   </>;
