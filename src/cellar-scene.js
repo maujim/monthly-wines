@@ -3,6 +3,8 @@ import { createBottleLighting } from './bottle-scene';
 import { BOTTLE_DIMENSIONS, BOTTLE_TRANSITION, createBottleModel } from './bottle-model';
 import { DEFAULT_BOTTLE_SETTINGS } from './bottle-settings';
 import { createBottleInspector } from './bottle-inspector';
+import { createBottleAxes } from './bottle-axes';
+import { motionPhase } from './motion-curve';
 
 const HEX_RADIUS = 94;
 const BORE_RADIUS = 65;
@@ -38,10 +40,14 @@ const VIEWER_Z = 0;
 const IDENTITY = new THREE.Quaternion();
 const SHADOW_EXTENT = 1800;
 
-const smoothstep = (value, min, max) => {
-  const t = THREE.MathUtils.clamp((value - min) / (max - min || 1), 0, 1);
-  return t * t * (3 - 2 * t);
-};
+function snapshotMotionCurves(motion) {
+  return {
+    lift: [...motion.curves.lift],
+    pull: [...motion.curves.pull],
+    travel: [...motion.curves.travel],
+    settle: [...motion.curves.settle],
+  };
+}
 
 function moduleCenter(index) {
   const column = index % 2;
@@ -448,12 +454,15 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
 
   let active = null;
   let inspector = null;
+  let axes = null;
+  let axesVisible = false;
   let inspectListener = null;
   let path = 0;
   let flight = {
     pullEnd: BOTTLE_TRANSITION.pullEnd,
     settleStart: BOTTLE_TRANSITION.settleStart,
     lift: DEFAULT_BOTTLE_SETTINGS.motion.lift,
+    curves: snapshotMotionCurves(DEFAULT_BOTTLE_SETTINGS.motion),
   };
   let transition = null;
   let viewTarget = null;
@@ -576,11 +585,17 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
     const slot = active.slot;
     const pullEnd = flight.pullEnd;
     const settleStart = flight.settleStart;
-    const lift = smoothstep(path, 0, LIFT_END);
-    const pull = smoothstep(path, LIFT_END, pullEnd);
-    const blend = smoothstep(path, pullEnd, settleStart);
-    const settle = smoothstep(path, settleStart, 1);
-    const extraLift = flight.lift * smoothstep(path, pullEnd, Math.min(pullEnd + 0.08, settleStart));
+    const curves = flight.curves;
+    const lift = motionPhase(path, 0, LIFT_END, curves.lift);
+    const pull = motionPhase(path, LIFT_END, pullEnd, curves.pull);
+    const blend = motionPhase(path, pullEnd, settleStart, curves.travel);
+    const settle = motionPhase(path, settleStart, 1, curves.settle);
+    const extraLift = flight.lift * motionPhase(
+      path,
+      pullEnd,
+      Math.min(pullEnd + 0.08, settleStart),
+      curves.travel,
+    );
 
     scratchBase.copy(slot.base).multiplyScalar(rackScale).applyQuaternion(rackQuaternion).add(rackGroup.position);
     scratchDirection.set(0, 1, 0).applyQuaternion(rackQuaternion);
@@ -632,6 +647,7 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
     updateTransition(now);
     applyActivePose();
     const completion = active.model.update(now);
+    if (axes) axes.update(now);
     renderer.render(scene, camera);
     if (completion) completion();
     completeTransition(now);
@@ -667,6 +683,7 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
       pullEnd: motion.pullEnd,
       settleStart: motion.settleStart,
       lift: motion.lift,
+      curves: snapshotMotionCurves(motion),
     };
     const duration = motion.duration;
     path = phase === 'opening' ? 0 : 1;
@@ -689,6 +706,11 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
     if (!active) return;
     const model = active.model;
     model.setRotationObserver(null);
+    if (axes) {
+      axes.endRotation();
+      axes.dispose();
+      axes = null;
+    }
     if (inspector) {
       inspector.dispose();
       inspector = null;
@@ -731,7 +753,13 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
       },
     });
     inspector = ownedInspector;
-    model.setRotationObserver(delta => ownedInspector.rotation(delta));
+    const ownedAxes = createBottleAxes({ scene, model });
+    axes = ownedAxes;
+    ownedAxes.setVisible(axesVisible);
+    model.setRotationObserver(delta => {
+      ownedInspector.rotation(delta);
+      ownedAxes.rotation(delta);
+    });
     updateVisibility();
     ensureFrame();
   }
@@ -823,6 +851,13 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
     else schedule();
   }
 
+  function setAxesVisible(visible) {
+    axesVisible = Boolean(visible);
+    if (axes) axes.setVisible(axesVisible);
+    if (active) ensureFrame();
+    else schedule();
+  }
+
   const resizeObserver = new ResizeObserver(schedule);
   resizeObserver.observe(rack);
   window.addEventListener('resize', schedule);
@@ -860,6 +895,7 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
     setSettings,
     setOrientation,
     setRackVisible,
+    setAxesVisible,
     setInspectListener(listener) {
       inspectListener = typeof listener === 'function' ? listener : null;
     },
@@ -879,6 +915,10 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
     endRotation() {
       if (!active) return;
       active.model.endRotation();
+      if (axes) {
+        axes.endRotation();
+        ensureFrame();
+      }
     },
     rotateBy(x, y) {
       if (!active) return;

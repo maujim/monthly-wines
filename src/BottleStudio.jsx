@@ -3,6 +3,7 @@ import { MeshGradient } from '@paper-design/shaders-react';
 import ViewerDebug from './ViewerDebug';
 import { BOTTLE_DIMENSIONS } from './bottle-model';
 import { createCellarScene } from './cellar-scene';
+import MotionCurveEditor from './MotionCurveEditor';
 import {
   BOTTLE_LIQUID_BOUNDS,
   BOTTLE_MOTION_BOUNDS,
@@ -116,6 +117,7 @@ export default function BottleStudio({ wine, onClose, reducedMotion = false, inf
     scene.current = controller;
     controller.setSettings(settingsRef.current);
     controller.setRackVisible(mode === 'motion');
+    controller.setAxesVisible(mode === 'axis');
     controller.selectWine(wine, artwork.current);
     applyViewTarget(mode);
     controller.setMotion('open');
@@ -155,6 +157,7 @@ export default function BottleStudio({ wine, onClose, reducedMotion = false, inf
     const controller = scene.current;
     if (!controller) return;
     controller.setRackVisible(mode === 'motion');
+    controller.setAxesVisible(mode === 'axis');
     applyViewTarget(mode);
   }, [mode, applyViewTarget]);
 
@@ -188,6 +191,13 @@ export default function BottleStudio({ wine, onClose, reducedMotion = false, inf
     setSettings(previous => clampBottleSettings({
       ...previous,
       [section]: { ...previous[section], [key]: value },
+    }));
+  }, []);
+
+  const updateMotionCurves = useCallback(nextCurves => {
+    setSettings(previous => clampBottleSettings({
+      ...previous,
+      motion: { ...previous.motion, curves: nextCurves },
     }));
   }, []);
 
@@ -393,9 +403,14 @@ export default function BottleStudio({ wine, onClose, reducedMotion = false, inf
           format={value => `${value} px`}
           onChange={value => updateSection('motion', 'lift', value)}
         />
-        <div className="studio-actions">
+        <MotionCurveEditor
+          curves={settings.motion.curves}
+          onChange={updateMotionCurves}
+          disabled={animating}
+        />
+        <div className="studio-actions studio-motion-actions">
           <button type="button" className="studio-button" onClick={previewReturn} disabled={!canReturn}>Preview return</button>
-          <button type="button" className="studio-button studio-button-strong" onClick={previewPickup} disabled={!canPickup}>Preview pickup</button>
+          <button type="button" className="studio-button" onClick={previewPickup} disabled={!canPickup}>Preview pickup</button>
         </div>
         <p className="studio-status" role="status">
           Status: <strong>{phase === 'closing' ? 'Returning to source…' : phase === 'opening' ? 'Picking up…' : phase === 'parked' ? 'Parked at source' : phase === 'info' ? 'Turning to the back label…' : 'At viewer'}</strong>
@@ -412,6 +427,13 @@ export default function BottleStudio({ wine, onClose, reducedMotion = false, inf
       >
         <h3>Axis inspector</h3>
         <p>Hover or drag the live bottle. Surface hits and their dominant local normal come from the real mesh raycast. Drag axis/angle only come from actual arcball rotation.</p>
+        <div className="studio-axis-legend" aria-label="Stage axis legend">
+          <span className="studio-axis-legend-item"><span className="studio-axis-swatch" data-axis="x" aria-hidden="true" />X</span>
+          <span className="studio-axis-legend-item"><span className="studio-axis-swatch" data-axis="y" aria-hidden="true" />Y</span>
+          <span className="studio-axis-legend-item"><span className="studio-axis-swatch" data-axis="z" aria-hidden="true" />Z</span>
+          <span className="studio-axis-legend-item"><span className="studio-axis-swatch" data-axis="drag" aria-hidden="true" />Actual drag</span>
+        </div>
+        <p className="studio-axis-legend-note">The RGB triad marks the bottle&apos;s actual local X, Y, and Z; the amber arrow marks the real rotation axis of the current free drag.</p>
         <dl className="studio-readout">
           <dt>Surface</dt>
           <dd>{inspection.hit ? 'Hit' : 'Miss'}</dd>

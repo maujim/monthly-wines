@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { DEFAULT_BOTTLE_SETTINGS } from './bottle-settings';
 import { createBottleLiquid } from './bottle-liquid';
+import { motionPhase } from './motion-curve';
 
 export const BOTTLE_FRAME = { width: 440, height: 520, aboveBase: 430 };
 export const BOTTLE_TRANSITION = {
@@ -9,6 +10,23 @@ export const BOTTLE_TRANSITION = {
   settleStart: DEFAULT_BOTTLE_SETTINGS.motion.settleStart,
 };
 export const BOTTLE_DIMENSIONS = { radius: 55.35, height: 378 };
+
+// Flights own their timing: deep-copy bounds and curves so live edits apply to the next run.
+function snapshotMotion(motion) {
+  const curves = motion.curves;
+  return {
+    duration: motion.duration,
+    pullEnd: motion.pullEnd,
+    settleStart: motion.settleStart,
+    lift: motion.lift,
+    curves: {
+      lift: [...curves.lift],
+      pull: [...curves.pull],
+      travel: [...curves.travel],
+      settle: [...curves.settle],
+    },
+  };
+}
 
 const BACK_REVEAL_ANGULAR_SPEED = Math.PI;
 const BACK_REVEAL_ANGULAR_TOLERANCE = 1e-6;
@@ -88,7 +106,7 @@ export const BOTTLE_PARKED_TILT = { base: -Math.PI / 2, neck: Math.PI / 2 };
 
 export function createBottleModel({ wine, revealed, reducedMotion, motion = 'parked', artwork, anisotropy = 1, externalTravel = false, orientation = 'base', settings: initialSettings }) {
   let settings = initialSettings ?? DEFAULT_BOTTLE_SETTINGS;
-  let activeMotion = settings.motion;
+  let activeMotion = snapshotMotion(settings.motion);
   let rotationObserver = null;
   let liquidEffect = null;
   const bottle = new THREE.Group();
@@ -247,13 +265,15 @@ export function createBottleModel({ wine, revealed, reducedMotion, motion = 'par
     let tip = 0;
     if (currentMotion === 'parked') tilt = 1;
     else if (opening || closing) {
-      // Clear the shelf horizontally before tipping; leave the final beat for settling.
-      tip = THREE.MathUtils.smoothstep(pathProgress, activeMotion.pullEnd, activeMotion.settleStart);
+      // Pose depends only on pathProgress, so return retraces the opening exactly.
+      tip = motionPhase(pathProgress, activeMotion.pullEnd, activeMotion.settleStart, activeMotion.curves.travel);
       tilt = 1 - tip;
-      pickup = THREE.MathUtils.smoothstep(pathProgress, 0, activeMotion.pullEnd)
-        * (1 - THREE.MathUtils.smoothstep(pathProgress, activeMotion.settleStart, 1));
-      if (closing) turntable.quaternion.copy(returnStartQuaternion).slerp(identityRotation,
-        THREE.MathUtils.smoothstep(progress, 1 - activeMotion.settleStart, 1 - activeMotion.pullEnd));
+      pickup = motionPhase(pathProgress, 0, activeMotion.pullEnd, activeMotion.curves.pull)
+        * (1 - motionPhase(pathProgress, activeMotion.settleStart, 1, activeMotion.curves.settle));
+      if (closing) {
+        // 1 - tip at the reverse-normalized path keeps asymmetric curves exactly reversible.
+        turntable.quaternion.copy(returnStartQuaternion).slerp(identityRotation, 1 - tip);
+      }
     }
     bottle.rotation.x = tilt * parkedTilt;
     // Orthographic depth needs a small geometric swell as the real bottle comes forward.
@@ -361,7 +381,7 @@ export function createBottleModel({ wine, revealed, reducedMotion, motion = 'par
     },
     setMotion(value, now = performance.now()) {
       if (value === currentMotion) return;
-      if (value === 'opening' || value === 'closing') activeMotion = settings.motion;
+      if (value === 'opening' || value === 'closing') activeMotion = snapshotMotion(settings.motion);
       if (value === 'closing') {
         backReveal = null;
         dragBounds = null;
