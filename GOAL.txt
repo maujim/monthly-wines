@@ -1,0 +1,71 @@
+The Cellar
+
+Build a small, playful website for guests at a wine event. A guest sees six
+unmarked bottle bases, picks one, and pulls it out to discover the wine.
+The inspiration is the tactile feel of the old Stripe Press 3D books:
+the pleasure should come from handling the object and discovering its label.
+
+The cellar
+
+Use a warm cream page, dark typography, and the working title “The Cellar.”
+Arrange six recessed slots in two columns. Each bottle lies on its side,
+with its neck pointing into the imaginary back wall and its glass base
+facing the guest. Show no names, labels, numbers, or wine details in this
+view. Give each slot an accessible action name such as “Pull out bottle
+three” without revealing the wine.
+
+Let the page scroll vertically on phones. Cap its width at about 430px and
+center it on larger screens, keeping the same two-column arrangement.
+
+Picking up a bottle
+
+Model navigation with two explicit states: cellar and wine. Selecting a
+slot enters the wine state for that bottle. Its base moves toward the guest
+as the bottle comes out of the recess, then the bottle tips upright into
+a zoomed, front-facing position. Dim the cellar and make its slots inactive.
+
+Let guests drag horizontally to turn the bottle through a full 360 degrees.
+Show a small “Drag to rotate” hint. Put the wine name and mesh-gradient art
+on the front label and a one-line tasting note on the back. Below the bottle,
+show the name, description, style, and any supplied region and vintage.
+Keep vertical scrolling available for reading.
+
+The visible Close button is the only way back to the cellar. Tapping outside
+the bottle, swiping, or tapping another slot must not dismiss or switch it.
+On close, reset the rotation and slide the bottle neck-first into its original
+slot. Restore focus there and preserve the cellar’s scroll position.
+
+Content and artwork
+
+Start with one reusable bottle shape and six fictional wines. Keep the
+collection title, optional event name and intro, and wine records in one
+easy-to-edit data file. Leave the event fields empty initially. Each wine
+has a stable ID, name, style, description, tasting note, and label settings.
+Region and vintage are optional. Changing the lineup should require editing
+the data alone.
+
+Use MeshGradient from @paper-design/shaders-react to generate each bottle’s
+art from its stored settings. Give the six wines distinct, repeatable
+palettes. Animate the open label subtly and honor reduced-motion preferences.
+
+Project and scope
+
+Build directly in this repository using pnpm, Vite, and plain React. Keep
+the file count and dependencies small, and prioritize readable code. Use
+pnpm dev for local development and pnpm build for the static production
+build. This is a standalone event experience with no Sites integration,
+backend, accounts, or checkout.
+
+Acceptance check
+
+On a phone, scroll to the last row and open an unidentified bottle. Its
+label should be a reveal. Turn it to read the back, scroll to read the wine
+details, then press Close. The bottle should return to the same recess
+without moving the guest back to the top. Reopen it to see the same artwork
+facing forward. On desktop, repeat the interaction in the centered mobile
+layout. Replace a wine in the data file and verify the updated bottle and
+details appear without changing a component.
+
+NB: There is some prior work done in here. Feel free to overwrite that.
+
+commit frequently
