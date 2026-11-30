@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 export const BOTTLE_FRAME = { width: 440, height: 520, aboveBase: 430 };
-export const BOTTLE_TRANSITION = { openingDuration: 1800, returnDuration: 1300, pullEnd: 0.35, settleStart: 0.88, returnStart: 0.7 };
+export const BOTTLE_TRANSITION = { openingDuration: 1800, pullEnd: 0.35, settleStart: 0.88 };
 
 const BACK_REVEAL_ANGULAR_SPEED = Math.PI;
 
@@ -181,6 +181,12 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion,
   const verticalAxis = new THREE.Vector3(0, 1, 0);
   const backRotation = new THREE.Quaternion().setFromAxisAngle(verticalAxis, Math.PI);
   const revealStartRotation = new THREE.Quaternion();
+  const returnStartQuaternion = new THREE.Quaternion();
+  const identityRotation = new THREE.Quaternion();
+  const revealStartEuler = new THREE.Euler(0, 0, 0, 'XYZ');
+  const revealEuler = new THREE.Euler(0, 0, 0, 'XYZ');
+  const revealAxisDelta = new THREE.Vector3();
+  const wrapAngle = angle => THREE.MathUtils.euclideanModulo(angle + Math.PI, Math.PI * 2) - Math.PI;
   const defaultLean = THREE.MathUtils.degToRad(10);
   let restingLean = defaultLean;
   let backReveal = null;
@@ -212,24 +218,34 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion,
     if (backReveal) {
       const revealProgress = backReveal.duration === 0 ? 1 : Math.min(1, (now - backReveal.startedAt) / backReveal.duration);
       if (revealProgress === 1) completed = finishBackReveal();
-      else turntable.quaternion.copy(revealStartRotation).slerp(backRotation, revealProgress);
+      else if (backReveal.style === 'axis-steps') {
+        // Fixed XYZ order: each component gets its own 200 ms, including zero deltas.
+        const axisProgress = revealProgress * 3;
+        revealEuler.set(
+          revealStartEuler.x + revealAxisDelta.x * Math.min(axisProgress, 1),
+          revealStartEuler.y + revealAxisDelta.y * THREE.MathUtils.clamp(axisProgress - 1, 0, 1),
+          revealStartEuler.z + revealAxisDelta.z * THREE.MathUtils.clamp(axisProgress - 2, 0, 1),
+          'XYZ',
+        );
+        turntable.quaternion.setFromEuler(revealEuler);
+      } else turntable.quaternion.copy(revealStartRotation).slerp(backRotation, revealProgress);
     }
     const opening = currentMotion === 'opening';
-    const duration = opening ? BOTTLE_TRANSITION.openingDuration : BOTTLE_TRANSITION.returnDuration;
-    const progress = !opening && reducedMotion ? 1 : THREE.MathUtils.clamp((now - start) / duration, 0, 1);
+    const closing = currentMotion === 'closing';
+    const progress = THREE.MathUtils.clamp((now - start) / BOTTLE_TRANSITION.openingDuration, 0, 1);
+    const pathProgress = closing ? 1 - progress : progress;
     let tilt = 0;
     let pickup = 0;
     let tip = 0;
     if (currentMotion === 'parked') tilt = 1;
-    else if (opening) {
+    else if (opening || closing) {
       // Clear the shelf horizontally before tipping; leave the final beat for settling.
-      tip = THREE.MathUtils.smoothstep(progress, BOTTLE_TRANSITION.pullEnd, BOTTLE_TRANSITION.settleStart);
+      tip = THREE.MathUtils.smoothstep(pathProgress, BOTTLE_TRANSITION.pullEnd, BOTTLE_TRANSITION.settleStart);
       tilt = 1 - tip;
-      pickup = THREE.MathUtils.smoothstep(progress, 0, BOTTLE_TRANSITION.pullEnd)
-        * (1 - THREE.MathUtils.smoothstep(progress, BOTTLE_TRANSITION.settleStart, 1));
-    } else if (currentMotion === 'closing') {
-      const t = THREE.MathUtils.clamp(progress / BOTTLE_TRANSITION.returnStart, 0, 1);
-      tilt = t * t * (3 - 2 * t);
+      pickup = THREE.MathUtils.smoothstep(pathProgress, 0, BOTTLE_TRANSITION.pullEnd)
+        * (1 - THREE.MathUtils.smoothstep(pathProgress, BOTTLE_TRANSITION.settleStart, 1));
+      if (closing) turntable.quaternion.copy(returnStartQuaternion).slerp(identityRotation,
+        THREE.MathUtils.smoothstep(progress, 1 - BOTTLE_TRANSITION.settleStart, 1 - BOTTLE_TRANSITION.pullEnd));
     }
     bottle.rotation.x = -tilt * Math.PI / 2;
     // Orthographic depth needs a small geometric swell as the real bottle comes forward.
@@ -279,7 +295,7 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion,
       deltaRotation.setFromAxisAngle(nextPointer, distance * 0.01);
       applyRotation(deltaRotation);
     },
-    showBack(onComplete) {
+    showBack(style, onComplete) {
       if (!canRotate()) return;
       dragBounds = null;
       // Both groups share a pivot, so rebasing preserves the visible pose.
@@ -287,9 +303,26 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion,
       turntable.quaternion.copy(revealStartRotation);
       restingLean = 0;
       lean.rotation.z = 0;
+      if (style === 'axis-steps') {
+        revealStartEuler.setFromQuaternion(revealStartRotation, 'XYZ');
+        const x = wrapAngle(revealStartEuler.x);
+        const y = Math.PI + wrapAngle(revealStartEuler.y - Math.PI);
+        const z = wrapAngle(revealStartEuler.z);
+        // XYZ (x, y, z) and (x + π, π - y, z + π) describe the same pose.
+        // Choose the equivalent branch nearest (0, π, 0), avoiding half-turns at the back.
+        const alternateX = wrapAngle(revealStartEuler.x + Math.PI);
+        const alternateY = Math.PI + wrapAngle(-revealStartEuler.y);
+        const alternateZ = wrapAngle(revealStartEuler.z + Math.PI);
+        const distance = x * x + (y - Math.PI) ** 2 + z * z;
+        const alternateDistance = alternateX * alternateX + (alternateY - Math.PI) ** 2 + alternateZ * alternateZ;
+        if (alternateDistance < distance) revealStartEuler.set(alternateX, alternateY, alternateZ, 'XYZ');
+        else revealStartEuler.set(x, y, z, 'XYZ');
+        revealAxisDelta.set(-revealStartEuler.x, Math.PI - revealStartEuler.y, -revealStartEuler.z);
+      }
       backReveal = {
+        style,
         startedAt: performance.now(),
-        duration: revealStartRotation.angleTo(backRotation) / BACK_REVEAL_ANGULAR_SPEED * 1000,
+        duration: style === 'axis-steps' ? 600 : revealStartRotation.angleTo(backRotation) / BACK_REVEAL_ANGULAR_SPEED * 1000,
         onComplete,
       };
     },
@@ -299,7 +332,22 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion,
       restingLean = defaultLean;
       turntable.quaternion.identity();
     },
-    setMotion(value) { if (value !== currentMotion) { currentMotion = value; start = performance.now(); } },
+    setMotion(value) {
+      if (value === currentMotion) return;
+      if (value === 'closing') {
+        backReveal = null;
+        dragBounds = null;
+        returnStartQuaternion.copy(lean.quaternion).multiply(turntable.quaternion);
+        restingLean = defaultLean;
+        lean.rotation.z = defaultLean;
+        // L⁻¹(Lcurrent Tcurrent) preserves the rendered pose under the restored default lean.
+        leanInverse.copy(lean.quaternion).invert();
+        returnStartQuaternion.premultiply(leanInverse);
+        turntable.quaternion.copy(returnStartQuaternion);
+      }
+      currentMotion = value;
+      start = performance.now();
+    },
     dispose() {
       backReveal = null;
       dragBounds = null;

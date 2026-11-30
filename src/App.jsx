@@ -30,7 +30,7 @@ function useReducedMotion() {
   return reduced;
 }
 
-function WineView({ wine, origin, onClose, reducedMotion }) {
+function WineView({ wine, origin, onClose, reducedMotion, infoAnimationStyle }) {
   const dialog = useRef(null);
   const stage = useRef(null);
   const carrier = useRef(null);
@@ -63,57 +63,48 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
   useLayoutEffect(() => {
     if (!origin || (phase !== 'opening' && phase !== 'closing')) return;
     const returning = phase === 'closing';
-    let animation;
     let timer;
-    const start = () => {
-      const target = returning ? bottleOrigin(origin.button) : origin;
-      const rect = carrier.current.getBoundingClientRect();
-      const dx = target.x - rect.x;
-      const dy = target.y - rect.y;
-      const scale = carrier.current.style.getPropertyValue('--view-scale');
-      const parked = `translate3d(${dx}px, ${dy}px, 0) scale(${target.scale})`;
-      const pulled = `translate3d(${dx}px, ${dy - 26}px, 100px) scale(1.12)`;
-      const upright = `translate3d(0, 0, 0) scale(${scale})`;
-      const pickupPull = `translate3d(${dx}px, ${dy - 18}px, 0) scale(${target.scale * 1.08})`;
-      const settled = `translate3d(0, -5px, 0) scale(${Number(scale) * 1.015})`;
-      const frames = returning
-        ? [{ transform: upright }, { transform: pulled, offset: BOTTLE_TRANSITION.returnStart }, { transform: parked }]
-        : [
-          { transform: parked, easing: 'cubic-bezier(.22,.7,.2,1)' },
-          { transform: pickupPull, offset: BOTTLE_TRANSITION.pullEnd, easing: 'cubic-bezier(.45,.05,.3,1)' },
-          { transform: settled, offset: BOTTLE_TRANSITION.settleStart, easing: 'cubic-bezier(.2,.7,.2,1)' },
-          { transform: upright },
-        ];
-      const startedAt = performance.now();
-      animation = carrier.current.animate(frames, {
-        duration: returning ? (reducedMotion ? 1 : BOTTLE_TRANSITION.returnDuration) : BOTTLE_TRANSITION.openingDuration,
-        easing: returning ? 'cubic-bezier(.22,.7,.2,1)' : 'linear',
-        fill: 'both',
-      });
-      if (!returning) {
-        setPickupElapsedMs(0);
-        timer = setInterval(() => setPickupElapsedMs(performance.now() - startedAt), 100);
-      }
-      animation.onfinish = () => {
-        clearInterval(timer);
-        if (returning) {
-          onClose();
-        } else {
-          setPickupElapsedMs(performance.now() - startedAt);
-          setPhase('open');
-        }
-      };
-    };
-    // Let the renderer reset the bottle before starting its return.
-    const frame = returning ? requestAnimationFrame(start) : null;
-    if (!returning) start();
-    return () => {
-      cancelAnimationFrame(frame);
+    const target = returning ? bottleOrigin(origin.button) : origin;
+    const rect = carrier.current.getBoundingClientRect();
+    const dx = target.x - rect.x;
+    const dy = target.y - rect.y;
+    const scale = carrier.current.style.getPropertyValue('--view-scale');
+    const parked = `translate3d(${dx}px, ${dy}px, 0) scale(${target.scale})`;
+    const upright = `translate3d(0, 0, 0) scale(${scale})`;
+    const pickupPull = `translate3d(${dx}px, ${dy - 18}px, 0) scale(${target.scale * 1.08})`;
+    const settled = `translate3d(0, -5px, 0) scale(${Number(scale) * 1.015})`;
+    const frames = [
+      { transform: parked, easing: 'cubic-bezier(.22,.7,.2,1)' },
+      { transform: pickupPull, offset: BOTTLE_TRANSITION.pullEnd, easing: 'cubic-bezier(.45,.05,.3,1)' },
+      { transform: settled, offset: BOTTLE_TRANSITION.settleStart, easing: 'cubic-bezier(.2,.7,.2,1)' },
+      { transform: upright },
+    ];
+    const startedAt = performance.now();
+    const animation = carrier.current.animate(frames, {
+      duration: BOTTLE_TRANSITION.openingDuration,
+      direction: returning ? 'reverse' : 'normal',
+      easing: 'linear',
+      fill: 'both',
+    });
+    if (!returning) {
+      setPickupElapsedMs(0);
+      timer = setInterval(() => setPickupElapsedMs(performance.now() - startedAt), 100);
+    }
+    animation.onfinish = () => {
       clearInterval(timer);
-      if (animation) animation.onfinish = null;
-      animation?.cancel();
+      if (returning) {
+        onClose();
+      } else {
+        setPickupElapsedMs(performance.now() - startedAt);
+        setPhase('open');
+      }
     };
-  }, [phase, origin, reducedMotion, onClose]);
+    return () => {
+      clearInterval(timer);
+      animation.onfinish = null;
+      animation.cancel();
+    };
+  }, [phase, origin, onClose]);
 
   const endDrag = useCallback(() => {
     model.current.endRotation();
@@ -131,7 +122,6 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
   function close() {
     if (!canReturn) return;
     endDrag();
-    model.current.resetRotation();
     if (!origin) { onClose(); return; }
     setPhase('closing');
   }
@@ -140,7 +130,7 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
     if (!canRotate) return;
     endDrag();
     setPhase('info');
-    model.current.showBack(elapsedMs => {
+    model.current.showBack(infoAnimationStyle, elapsedMs => {
       setLastRevealMs(elapsedMs);
       setPhase('open');
     });
@@ -217,6 +207,8 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
 
 export default function App() {
   const [view, setView] = useState(routeFromLocation);
+  const [infoAnimationStyle, setInfoAnimationStyle] = useState('shortest');
+  const settingsDialog = useRef(null);
   const slots = useRef(new Map());
   const returnFocus = useRef(null);
   const reducedMotion = useReducedMotion();
@@ -287,6 +279,7 @@ export default function App() {
           <header className="cellar-header">
             <div className="brand-mark" aria-hidden="true">✳</div>
             <h1>{collection.title}<span aria-hidden="true">.</span></h1>
+            <button className="cellar-settings-trigger" onClick={() => settingsDialog.current.showModal()}>Settings</button>
             {collection.eventName && <p className="event-name">{collection.eventName}</p>}
             {collection.intro && <p className="intro">{collection.intro}</p>}
           </header>
@@ -303,8 +296,17 @@ export default function App() {
         </section>
       </main>
       <footer className="cellar-footer"><p className="footer-wordmark">monthly wines</p></footer>
+      <dialog ref={settingsDialog} className="cellar-settings-panel" aria-labelledby="settings-title">
+        <button className="cellar-settings-close" aria-label="Close settings" onClick={() => settingsDialog.current.close()}>×</button>
+        <h2 id="settings-title">Settings</h2>
+        <label htmlFor="info-animation-style">Info animation style</label>
+        <select id="info-animation-style" value={infoAnimationStyle} onChange={event => setInfoAnimationStyle(event.target.value)}>
+          <option value="shortest">Shortest path (angular speed)</option>
+          <option value="axis-steps">Three-axis (200 ms × 3)</option>
+        </select>
+      </dialog>
     </>}
     {view.state === 'not-found' && <main className="cellar cellar-landing"><h1>Wine not found.</h1><p><a href="/">Back to the cellar</a></p></main>}
-    {selected && <WineView key={view.wine.id} wine={view.wine} origin={view.origin} onClose={close} reducedMotion={reducedMotion} />}
+    {selected && <WineView key={view.wine.id} wine={view.wine} origin={view.origin} onClose={close} reducedMotion={reducedMotion} infoAnimationStyle={infoAnimationStyle} />}
   </>;
 }

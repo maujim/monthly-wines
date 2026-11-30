@@ -5,7 +5,7 @@
 body { margin: 0; }
 button { font: inherit; color: inherit; }
 button, .bottle-stage { -webkit-tap-highlight-color: transparent; }
-button:focus-visible, .bottle-stage:focus-visible { outline: 2px solid #9a603b; outline-offset: 6px; }
+button:focus-visible, .bottle-stage:focus-visible, .cellar-settings-panel select:focus-visible { outline: 2px solid #9a603b; outline-offset: 6px; }
 .cellar { max-width: 430px; margin: 0 auto; transition: filter .5s, opacity .5s; }
 .cellar-landing { --cellar-min-inset: 27px; --slot-width: 140px; --slot-gap: 12px; --cellar-inset: max(var(--cellar-min-inset), calc((100% - 2 * var(--slot-width) - var(--slot-gap)) / 2)); height: 100vh; height: 100dvh; display: flex; flex-direction: column; padding: clamp(12px, 5svh, 51px) var(--cellar-inset) max(var(--cellar-inset), env(safe-area-inset-bottom)); }
 .cellar.is-dimmed { filter: brightness(.51); }
@@ -13,6 +13,14 @@ button:focus-visible, .bottle-stage:focus-visible { outline: 2px solid #9a603b; 
 .brand-mark { font-family: Georgia, serif; color: #9a603b; font-size: clamp(22px, 4.6svh, 39px); line-height: 1; margin-bottom: clamp(6px, 2svh, 20px); }
 h1 { font-family: 'Manrope', sans-serif; font-size: clamp(30px, 5.8svh, 49px); font-weight: 500; letter-spacing: -.07em; margin: 0; line-height: 1.1; }
 h1 > span { color: #9a603b; }
+.cellar-settings-trigger { margin-top: 8px; padding: 0; border: 0; background: transparent; color: #817769; font-size: 12px; cursor: pointer; }
+.cellar-settings-panel { width: min(340px, calc(100% - 40px)); max-height: calc(100dvh - 40px); padding: 24px; border: 1px solid #c6bba5; border-radius: 16px; background: #f3efe5ed; color: inherit; box-shadow: 0 8px 32px #332e2526; font-size: 12px; }
+.cellar-settings-panel[open] { display: grid; gap: 12px; }
+.cellar-settings-panel::backdrop { background: transparent; }
+.cellar-settings-panel h2 { margin: 0 28px 4px 0; font-size: 22px; letter-spacing: -.04em; }
+.cellar-settings-close { position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: transparent; font-size: 26px; line-height: 1; cursor: pointer; }
+.cellar-settings-panel label { font-weight: 600; }
+.cellar-settings-panel select { width: 100%; min-width: 0; min-height: 40px; padding: 8px; border: 1px solid #a69b88; border-radius: 6px; background: #fffaf1; color: inherit; font: inherit; }
 .intro { font-size: 14px; line-height: 1.7; color: #817769; margin: 0; }
 .event-name { font-size: 15px; }
 .rack { display: grid; grid-template-columns: repeat(2, minmax(0, var(--slot-width))); grid-auto-rows: minmax(0, 1fr); justify-content: center; flex: 0 1 516px; min-height: 0; width: 100%; gap: var(--slot-gap); margin: auto 0 0; }
