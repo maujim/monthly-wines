@@ -4,7 +4,7 @@ import { createCellarScene } from './cellar-scene';
 
 const shaderContext = { preserveDrawingBuffer: true };
 
-export default function Cellar({ wines, rack, slots, selectedWine, reducedMotion, orientation = 'base', ref }) {
+export default function Cellar({ wines, rack, slots, selectedWine, reducedMotion, orientation = 'base', style = 'clay', shelfView, ref }) {
   const host = useRef(null);
   const scene = useRef(null);
   const artwork = useRef(null);
@@ -16,13 +16,15 @@ export default function Cellar({ wines, rack, slots, selectedWine, reducedMotion
       slots: slots.current,
       reducedMotion,
       orientation,
+      style,
+      shelfView,
     });
     scene.current = controller;
     return () => {
       controller.dispose();
       if (scene.current === controller) scene.current = null;
     };
-  }, [wines]);
+  }, [wines, style, shelfView]);
 
   useLayoutEffect(() => {
     scene.current?.setOrientation(orientation);
@@ -32,9 +34,9 @@ export default function Cellar({ wines, rack, slots, selectedWine, reducedMotion
     if (!scene.current) return;
     if (selectedWine) scene.current.selectWine(selectedWine, artwork.current);
     else scene.current.clearSelection();
-  }, [selectedWine]);
+  }, [selectedWine, style, shelfView]);
 
-  useImperativeHandle(ref, () => scene.current, [wines]);
+  useImperativeHandle(ref, () => scene.current, [wines, style, shelfView]);
 
   return <>
     <div ref={host} className="cellar-scene-home" aria-hidden="true" />

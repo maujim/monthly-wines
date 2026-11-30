@@ -273,6 +273,7 @@ export default function App() {
   const [view, setView] = useState(routeFromLocation);
   const [infoAnimationStyle, setInfoAnimationStyle] = useState('shortest');
   const [cellarStyle, setCellarStyle] = useState('wood');
+  const [shelfViews, setShelfViews] = useState({ wood: 'head-on', clay: 'tilted' });
   const [bottleOrientation, setBottleOrientation] = useState('base');
   const settingsDialog = useRef(null);
   const rack = useRef(null);
@@ -284,6 +285,9 @@ export default function App() {
   const selected = view.state === 'wine';
   const studio = selected && view.wine === defaultWine && wideViewport;
   const cellarVisible = view.state === 'cellar' || Boolean(view.origin);
+  // Wood and clay are both real geometry in the shared scene; arches keep the legacy CSS rack.
+  const sceneStyle = cellarStyle === 'wood' || cellarStyle === 'clay';
+  const shelfView = shelfViews[cellarStyle];
 
   useEffect(() => {
     const navigate = () => {
@@ -309,6 +313,7 @@ export default function App() {
   }, [selected, studio]);
 
   useLayoutEffect(() => {
+    if (cellarStyle !== 'arches') return;
     const observer = new ResizeObserver(entries => {
       for (const { target, contentRect } of entries) {
         const scale = Math.max(0.1, Math.min(0.78, (contentRect.width - 16) / 112, (contentRect.height - 16) / 112));
@@ -317,7 +322,7 @@ export default function App() {
     });
     slots.current.forEach(button => observer.observe(button));
     return () => observer.disconnect();
-  }, [cellarVisible]);
+  }, [cellarVisible, cellarStyle]);
 
   useLayoutEffect(() => {
     if (view.state !== 'cellar' || !returnFocus.current) return;
@@ -328,7 +333,7 @@ export default function App() {
   function open(wine) {
     if (selected) return;
     const button = slots.current.get(wine.id);
-    const origin = cellarStyle === 'clay'
+    const origin = sceneStyle
       ? { ...scene.current.origin(wine.id), button }
       : bottleOrigin(button);
     history.pushState(null, '', winePath(wine));
@@ -345,16 +350,15 @@ export default function App() {
     setView({ state: 'cellar' });
   }
 
-  const sharedScene = cellarStyle === 'clay' && view.origin ? scene : null;
+  const sharedScene = sceneStyle && view.origin ? scene : null;
 
   return <>
     {cellarVisible && <>
-      <main className={`cellar ${selected ? 'is-dimmed' : ''}`} inert={selected}>
+      <main className={`cellar ${selected ? 'is-dimmed' : ''}`} data-cellar-style={cellarStyle} inert={selected}>
         <section className="cellar-landing" aria-label={collection.title}>
           <header className="cellar-header">
             <div className="brand-mark" aria-hidden="true">✳</div>
             <h1>{collection.title}<span aria-hidden="true">.</span></h1>
-            <button className="cellar-settings-trigger" onClick={() => settingsDialog.current.showModal()}>Settings</button>
             {collection.eventName && <p className="event-name">{collection.eventName}</p>}
             {collection.intro && <p className="intro">{collection.intro}</p>}
           </header>
@@ -365,12 +369,22 @@ export default function App() {
               ref={element => { if (element) slots.current.set(wine.id, element); else slots.current.delete(wine.id); }}
               aria-label={`Pull out bottle ${['one', 'two', 'three', 'four', 'five', 'six'][i] || i + 1}`}
               onClick={() => open(wine)}>
-              {cellarStyle !== 'clay' && <><span className="recess" /><span className="resting-bottle"><Bottle wine={wine} orientation={bottleOrientation} /></span></>}
+              {cellarStyle === 'arches' && <><span className="recess" /><span className="resting-bottle"><Bottle wine={wine} orientation={bottleOrientation} /></span></>}
             </button>)}
           </div>
         </section>
       </main>
-      <footer className="cellar-footer"><p className="footer-wordmark">monthly wines</p></footer>
+      <footer className="cellar-footer" inert={selected}>
+        <div className="cellar-footer-sections">
+          <section className="footer-section">
+            <h2 className="footer-heading"><a href={DEFAULT_WINE_PATH}>Bottle workbench</a></h2>
+          </section>
+          <section className="footer-section">
+            <h2 className="footer-heading"><button type="button" onClick={() => settingsDialog.current.showModal()}>Settings</button></h2>
+          </section>
+        </div>
+        <p className="footer-wordmark">monthly wines</p>
+      </footer>
       <dialog ref={settingsDialog} className="cellar-settings-panel" aria-labelledby="settings-title">
         <button className="cellar-settings-close" aria-label="Close settings" onClick={() => settingsDialog.current.close()}>×</button>
         <h2 id="settings-title">Settings</h2>
@@ -380,6 +394,13 @@ export default function App() {
           <option value="clay">Terracotta honeycomb</option>
           <option value="arches">Original arches</option>
         </select>
+        {sceneStyle && <>
+          <label htmlFor="shelf-view">Shelf view</label>
+          <select id="shelf-view" value={shelfView} onChange={event => setShelfViews(views => ({ ...views, [cellarStyle]: event.target.value }))}>
+            <option value="head-on">Head-on</option>
+            <option value="tilted">Tilted</option>
+          </select>
+        </>}
         <label htmlFor="bottle-orientation">Bottle orientation</label>
         <select id="bottle-orientation" value={bottleOrientation} onChange={event => setBottleOrientation(event.target.value)}>
           <option value="base">Base facing out (default)</option>
@@ -392,7 +413,7 @@ export default function App() {
         </select>
       </dialog>
     </>}
-    {cellarVisible && cellarStyle === 'clay' && <Cellar
+    {cellarVisible && sceneStyle && <Cellar
       ref={scene}
       wines={collection.wines}
       rack={rack}
@@ -400,6 +421,8 @@ export default function App() {
       selectedWine={selected && view.origin ? view.wine : null}
       reducedMotion={reducedMotion}
       orientation={bottleOrientation}
+      style={cellarStyle}
+      shelfView={shelfView}
     />}
     {view.state === 'not-found' && <main className="cellar cellar-landing"><h1>Wine not found.</h1><p><a href="/">Back to the cellar</a></p></main>}
     {studio && <BottleStudio wine={view.wine} onClose={close} reducedMotion={reducedMotion} infoAnimationStyle={infoAnimationStyle} orientation={bottleOrientation} />}

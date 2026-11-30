@@ -9,10 +9,21 @@ const BORE_RADIUS = 65;
 const MODULE_SCALE = 0.975;
 const MODULE_DEPTH = 320;
 const BEVEL = 1.5;
-const HALF_DEPTH = (MODULE_DEPTH / 2) * MODULE_SCALE + BEVEL;
 const FRONT_Z = (MODULE_DEPTH / 2) * MODULE_SCALE + BEVEL;
 const BORE_EFFECTIVE = BORE_RADIUS * MODULE_SCALE;
+const CLAY_PRISM_DEPTH = (MODULE_DEPTH + 2 * BEVEL) * MODULE_SCALE;
+const CLAY_CAP_RADIUS = (HEX_RADIUS + BEVEL / Math.cos(Math.PI / 6)) * MODULE_SCALE;
+const CLAY_CAP_APOTHEM = CLAY_CAP_RADIUS * Math.cos(Math.PI / 6);
+const CLAY_BACK_Z = -240;
+const CLAY_BACK_GAP = -CLAY_BACK_Z - CLAY_PRISM_DEPTH / 2;
+const CLAY_BORE_DISC_RADIUS = 65;
 const BASE_PROUD = 10;
+const WOOD_CELL_WIDTH = 140;
+const WOOD_CELL_HEIGHT = 150;
+const WOOD_PLANK = 12;
+const WOOD_DEPTH = 400;
+const WOOD_HALF_DEPTH = WOOD_DEPTH / 2;
+const WOOD_COLUMNS = 2;
 const SUPPORT_Y = -(BORE_EFFECTIVE - BOTTLE_DIMENSIONS.radius);
 const LIFT_END = 0.08;
 const PULL_DISTANCE = BOTTLE_DIMENSIONS.height + 80;
@@ -20,6 +31,8 @@ const COLUMN_PITCH = HEX_RADIUS * 1.5;
 const ROW_PITCH = Math.sqrt(3) * HEX_RADIUS;
 const RACK_YAW = 0.16;
 const RACK_PITCH = -0.08;
+const CLAY_BORE_DISC_OFFSET_X = CLAY_BACK_GAP * Math.tan(RACK_YAW);
+const CLAY_BORE_DISC_OFFSET_Y = -CLAY_BACK_GAP * Math.tan(RACK_PITCH) / Math.cos(RACK_YAW);
 const RACK_Z = -360;
 const VIEWER_Z = 0;
 const IDENTITY = new THREE.Quaternion();
@@ -39,20 +52,20 @@ function moduleCenter(index) {
   };
 }
 
-function createModuleGeometry() {
-  const shape = new THREE.Shape();
+function addHexPath(path, center, radius) {
   for (let index = 0; index < 6; index++) {
     const angle = (index / 6) * Math.PI * 2;
-    const x = Math.cos(angle) * HEX_RADIUS;
-    const y = Math.sin(angle) * HEX_RADIUS;
-    if (index === 0) shape.moveTo(x, y);
-    else shape.lineTo(x, y);
+    const x = center.x + Math.cos(angle) * radius;
+    const y = center.y + Math.sin(angle) * radius;
+    if (index === 0) path.moveTo(x, y);
+    else path.lineTo(x, y);
   }
-  shape.closePath();
-  const bore = new THREE.Path();
-  bore.absarc(0, 0, BORE_RADIUS, 0, Math.PI * 2, true);
-  shape.holes.push(bore);
-  const geometry = new THREE.ExtrudeGeometry(shape, {
+  path.closePath();
+  return path;
+}
+
+function extrudeOptions() {
+  return {
     depth: MODULE_DEPTH,
     bevelEnabled: true,
     bevelThickness: BEVEL,
@@ -60,12 +73,41 @@ function createModuleGeometry() {
     bevelSegments: 2,
     curveSegments: 48,
     steps: 1,
-  });
+  };
+}
+
+function createModuleGeometry() {
+  const shape = new THREE.Shape();
+  addHexPath(shape, { x: 0, y: 0 }, HEX_RADIUS);
+  const bore = new THREE.Path();
+  bore.absarc(0, 0, BORE_RADIUS, 0, Math.PI * 2, true);
+  shape.holes.push(bore);
+  const geometry = new THREE.ExtrudeGeometry(shape, extrudeOptions());
   geometry.translate(0, 0, -MODULE_DEPTH / 2);
   return geometry;
 }
 
-function createGrainTexture() {
+// A solid half-hex cap whose outer contour matches a full module's maximum
+// scaled/beveled silhouette. The horizontal cut is the cap's outer top/bottom edge.
+function createClayCapGeometry(upper) {
+  const direction = upper ? 1 : -1;
+  const shape = new THREE.Shape();
+  shape.moveTo(-CLAY_CAP_RADIUS, 0);
+  shape.lineTo(-CLAY_CAP_RADIUS / 2, direction * CLAY_CAP_APOTHEM);
+  shape.lineTo(CLAY_CAP_RADIUS / 2, direction * CLAY_CAP_APOTHEM);
+  shape.lineTo(CLAY_CAP_RADIUS, 0);
+  shape.closePath();
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth: CLAY_PRISM_DEPTH,
+    bevelEnabled: false,
+    curveSegments: 48,
+    steps: 1,
+  });
+  geometry.translate(0, 0, -CLAY_PRISM_DEPTH / 2);
+  return geometry;
+}
+
+function createGrainTexture(repeat) {
   const size = 64;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -90,9 +132,195 @@ function createGrainTexture() {
   const texture = new THREE.CanvasTexture(canvas);
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(0.025, 0.025);
+  texture.repeat.set(repeat, repeat);
   texture.anisotropy = 4;
   return texture;
+}
+
+// Long wavy fibers along the board's U axis, generated once at construction.
+function createWoodGrainTexture() {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext('2d');
+  let seed = 0x9e3779b9;
+  const random = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let value = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  };
+  context.fillStyle = '#818181';
+  context.fillRect(0, 0, size, size);
+  for (let fiber = 0; fiber < 58; fiber++) {
+    const base = random() * size;
+    const amplitude = 1.5 + random() * 7;
+    const frequency = 0.025 + random() * 0.09;
+    const phase = random() * Math.PI * 2;
+    const tone = Math.round(54 + random() * 142);
+    context.strokeStyle = `rgba(${tone},${tone},${tone},${(0.18 + random() * 0.56).toFixed(3)})`;
+    context.lineWidth = 0.4 + random() * 1.9;
+    context.beginPath();
+    for (let x = 0; x <= size; x += 2) {
+      const y = base + Math.sin(x * frequency + phase) * amplitude + (random() - 0.5) * 0.7;
+      if (x === 0) context.moveTo(x, y);
+      else context.lineTo(x, y);
+    }
+    context.stroke();
+  }
+  for (let pore = 0; pore < size * 8; pore++) {
+    const tone = Math.round(60 + random() * 150);
+    context.fillStyle = `rgba(${tone},${tone},${tone},${(0.06 + random() * 0.18).toFixed(3)})`;
+    context.fillRect(random() * size, random() * size, 0.6 + random() * 2.4, 0.5 + random() * 0.9);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(0.45, 0.85);
+  texture.anisotropy = 4;
+  return texture;
+}
+
+function clayStyle(count, shelfViewName) {
+  const centers = Array.from({ length: count }, (_, index) => moduleCenter(index));
+  const rows = Math.max(1, Math.ceil(count / 2));
+  const topCapY = ROW_PITCH / 2 + CLAY_CAP_APOTHEM;
+  const bottomCapY = -(rows - 1) * ROW_PITCH - CLAY_CAP_APOTHEM;
+  const discOffsetX = shelfViewName === 'head-on' ? 0 : CLAY_BORE_DISC_OFFSET_X;
+  const discOffsetY = shelfViewName === 'head-on' ? 0 : CLAY_BORE_DISC_OFFSET_Y;
+  return {
+    centers,
+    supportY: SUPPORT_Y,
+    frontZ: FRONT_Z,
+    baseProud: BASE_PROUD,
+    hitPoints(center) {
+      const points = [];
+      for (let index = 0; index < 16; index++) {
+        const angle = (index / 16) * Math.PI * 2;
+        points.push({
+          x: center.x + Math.cos(angle) * BORE_EFFECTIVE,
+          y: center.y + Math.sin(angle) * BORE_EFFECTIVE,
+          z: FRONT_Z,
+        });
+      }
+      return points;
+    },
+    build(group, resources) {
+      const grain = createGrainTexture(0.025);
+      resources.textures.add(grain);
+      const material = new THREE.MeshStandardMaterial({
+        color: new THREE.Color('#b4694a').multiplyScalar(0.51),
+        roughness: 0.88,
+        metalness: 0.01,
+        bumpMap: grain,
+        bumpScale: 0.7,
+      });
+      resources.materials.add(material);
+      const moduleGeometry = createModuleGeometry();
+      resources.geometries.add(moduleGeometry);
+      for (const center of centers) {
+        const module = new THREE.Mesh(moduleGeometry, material);
+        module.position.set(center.x, center.y, 0);
+        module.scale.setScalar(MODULE_SCALE);
+        group.add(module);
+      }
+      if (count >= 2) {
+        const topGeometry = createClayCapGeometry(false);
+        resources.geometries.add(topGeometry);
+        const topCap = new THREE.Mesh(topGeometry, material);
+        topCap.position.set(0, topCapY, 0);
+        group.add(topCap);
+      }
+      if (count >= 4 && count % 2 === 0) {
+        const bottomGeometry = createClayCapGeometry(true);
+        resources.geometries.add(bottomGeometry);
+        const bottomCap = new THREE.Mesh(bottomGeometry, material);
+        bottomCap.position.set(COLUMN_PITCH, bottomCapY, 0);
+        group.add(bottomCap);
+      }
+      const discGeometry = new THREE.CircleGeometry(CLAY_BORE_DISC_RADIUS, 48);
+      resources.geometries.add(discGeometry);
+      const discMaterial = new THREE.MeshStandardMaterial({
+        color: '#352117',
+        roughness: 1,
+        metalness: 0,
+        envMapIntensity: 0.08,
+      });
+      resources.materials.add(discMaterial);
+      for (const center of centers) {
+        const disc = new THREE.Mesh(discGeometry, discMaterial);
+        disc.position.set(center.x + discOffsetX, center.y + discOffsetY, CLAY_BACK_Z);
+        group.add(disc);
+      }
+    },
+  };
+}
+
+function woodStyle(count) {
+  const rows = Math.max(1, Math.ceil(count / WOOD_COLUMNS));
+  const pitchX = WOOD_CELL_WIDTH + WOOD_PLANK;
+  const pitchY = WOOD_CELL_HEIGHT + WOOD_PLANK;
+  const width = WOOD_COLUMNS * WOOD_CELL_WIDTH + (WOOD_COLUMNS + 1) * WOOD_PLANK;
+  const height = rows * WOOD_CELL_HEIGHT + (rows + 1) * WOOD_PLANK;
+  const halfWidth = width / 2;
+  const halfHeight = height / 2;
+  const interiorDepth = WOOD_DEPTH - WOOD_PLANK;
+  const interiorZ = WOOD_PLANK / 2;
+  const centers = Array.from({ length: count }, (_, index) => ({
+    x: (index % WOOD_COLUMNS - (WOOD_COLUMNS - 1) / 2) * pitchX,
+    y: ((rows - 1) / 2 - Math.floor(index / WOOD_COLUMNS)) * pitchY,
+  }));
+  return {
+    centers,
+    // The horizontal bottle's base anchor sits one radius above the shelf, so the mesh rests on the floor.
+    supportY: -(WOOD_CELL_HEIGHT / 2) + BOTTLE_DIMENSIONS.radius,
+    frontZ: WOOD_HALF_DEPTH,
+    baseProud: BASE_PROUD,
+    hitPoints(center) {
+      const halfCellWidth = WOOD_CELL_WIDTH / 2;
+      const halfCellHeight = WOOD_CELL_HEIGHT / 2;
+      return [
+        { x: center.x - halfCellWidth, y: center.y - halfCellHeight, z: WOOD_HALF_DEPTH },
+        { x: center.x + halfCellWidth, y: center.y - halfCellHeight, z: WOOD_HALF_DEPTH },
+        { x: center.x + halfCellWidth, y: center.y + halfCellHeight, z: WOOD_HALF_DEPTH },
+        { x: center.x - halfCellWidth, y: center.y + halfCellHeight, z: WOOD_HALF_DEPTH },
+      ];
+    },
+    build(group, resources) {
+      const grain = createWoodGrainTexture();
+      resources.textures.add(grain);
+      const material = new THREE.MeshStandardMaterial({
+        color: '#5b3a27',
+        roughness: 0.84,
+        metalness: 0.02,
+        bumpMap: grain,
+        bumpScale: 2.2,
+      });
+      resources.materials.add(material);
+      const add = (boardWidth, boardHeight, boardDepth, x, y, z) => {
+        const geometry = new THREE.BoxGeometry(boardWidth, boardHeight, boardDepth);
+        resources.geometries.add(geometry);
+        const board = new THREE.Mesh(geometry, material);
+        board.position.set(x, y, z);
+        group.add(board);
+      };
+      add(width, height, WOOD_PLANK, 0, 0, -WOOD_HALF_DEPTH + WOOD_PLANK / 2);
+      add(width, WOOD_PLANK, WOOD_DEPTH, 0, halfHeight - WOOD_PLANK / 2, 0);
+      add(width, WOOD_PLANK, WOOD_DEPTH, 0, -halfHeight + WOOD_PLANK / 2, 0);
+      for (let column = 0; column <= WOOD_COLUMNS; column++) {
+        add(WOOD_PLANK, height - 2 * WOOD_PLANK, interiorDepth,
+          -halfWidth + WOOD_PLANK / 2 + column * pitchX, 0, interiorZ);
+      }
+      for (let row = 1; row < rows; row++) {
+        const y = ((rows - 1) / 2 - (row - 0.5)) * pitchY;
+        for (let column = 0; column < WOOD_COLUMNS; column++) {
+          add(WOOD_CELL_WIDTH, WOOD_PLANK, interiorDepth,
+            (column - (WOOD_COLUMNS - 1) / 2) * pitchX, y, interiorZ);
+        }
+      }
+    },
+  };
 }
 
 function insideBottleLiquid(object) {
@@ -112,7 +340,11 @@ function applyShadows(root) {
   });
 }
 
-export function createCellarScene(host, { wines, rack, slots, reducedMotion = false, orientation = 'base', settings = null }) {
+export function createCellarScene(host, { wines, rack, slots, reducedMotion = false, orientation = 'base', settings = null, style = 'clay', shelfView = null }) {
+  const styleName = style === 'wood' ? 'wood' : 'clay';
+  const viewName = shelfView === 'head-on' || shelfView === 'tilted'
+    ? shelfView
+    : styleName === 'wood' ? 'head-on' : 'tilted';
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setClearColor(0x000000, 0);
@@ -147,73 +379,51 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
   key.shadow.bias = -0.0004;
   key.shadow.normalBias = 1.5;
 
-  const rackQuaternion = new THREE.Quaternion().setFromEuler(new THREE.Euler(RACK_PITCH, RACK_YAW, 0));
+  const rackQuaternion = viewName === 'head-on'
+    ? new THREE.Quaternion()
+    : new THREE.Quaternion().setFromEuler(new THREE.Euler(RACK_PITCH, RACK_YAW, 0));
   const rackGroup = new THREE.Group();
   rackGroup.quaternion.copy(rackQuaternion);
   rackGroup.position.z = RACK_Z;
   scene.add(rackGroup);
 
+  const styleDefinition = styleName === 'wood' ? woodStyle(wines.length) : clayStyle(wines.length, viewName);
+  const rackResources = {
+    geometries: new Set(),
+    materials: new Set(),
+    textures: new Set(),
+  };
+  styleDefinition.build(rackGroup, rackResources);
+  applyShadows(rackGroup);
+  rackGroup.updateMatrixWorld(true);
+
   const frame = (() => {
-    const effectiveRadius = HEX_RADIUS * MODULE_SCALE + BEVEL;
-    let minX = Infinity;
-    let maxX = -Infinity;
-    let minY = Infinity;
-    let maxY = -Infinity;
-    const point = new THREE.Vector3();
-    for (let index = 0; index < wines.length; index++) {
-      const center = moduleCenter(index);
-      for (let corner = 0; corner < 6; corner++) {
-        const angle = (corner / 6) * Math.PI * 2;
-        const x = center.x + Math.cos(angle) * effectiveRadius;
-        const y = center.y + Math.sin(angle) * effectiveRadius;
-        for (const z of [-HALF_DEPTH, HALF_DEPTH]) {
-          point.set(x, y, z).applyQuaternion(rackQuaternion);
-          minX = Math.min(minX, point.x);
-          maxX = Math.max(maxX, point.x);
-          minY = Math.min(minY, point.y);
-          maxY = Math.max(maxY, point.y);
-        }
-      }
-    }
-    return {
-      width: maxX - minX,
-      height: maxY - minY,
-      cx: (minX + maxX) / 2,
-      cy: (minY + maxY) / 2,
-    };
+    const bounds = new THREE.Box3().setFromObject(rackGroup, true);
+    if (bounds.isEmpty()) return { width: 1, height: 1, cx: 0, cy: 0 };
+    const size = bounds.getSize(new THREE.Vector3());
+    const center = bounds.getCenter(new THREE.Vector3());
+    return { width: size.x, height: size.y, cx: center.x, cy: center.y };
   })();
 
-  const previousRatio = rack.style.getPropertyValue('--clay-rack-ratio');
-  const previousRatioPriority = rack.style.getPropertyPriority('--clay-rack-ratio');
+  const previousRatio = rack.style.getPropertyValue('--cellar-rack-ratio');
+  const previousRatioPriority = rack.style.getPropertyPriority('--cellar-rack-ratio');
   const buttonStyles = new Map();
 
-  const grain = createGrainTexture();
-  const moduleGeometry = createModuleGeometry();
-  const clayColor = new THREE.Color('#b4694a');
-  const clayMaterial = new THREE.MeshStandardMaterial({
-    color: clayColor,
-    roughness: 0.88,
-    metalness: 0.01,
-    bumpMap: grain,
-    bumpScale: 0.7,
-  });
   const anisotropy = renderer.capabilities.getMaxAnisotropy();
-  const dimmedMaterials = new Map();
-  let rackDimmed = false;
 
   let currentOrientation = orientation === 'neck' ? 'neck' : 'base';
   let currentSettings = settings;
-  const baseZ = value => FRONT_Z + BASE_PROUD - (value === 'neck' ? BOTTLE_DIMENSIONS.height : 0);
+  const baseZ = value => styleDefinition.frontZ + styleDefinition.baseProud
+    - (value === 'neck' ? BOTTLE_DIMENSIONS.height : 0);
 
   const moduleSlots = wines.map((wine, index) => {
-    const center = moduleCenter(index);
-    const module = new THREE.Mesh(moduleGeometry, clayMaterial);
-    module.position.set(center.x, center.y, 0);
-    module.scale.setScalar(MODULE_SCALE);
-    module.castShadow = true;
-    module.receiveShadow = true;
-    rackGroup.add(module);
-    const base = new THREE.Vector3(center.x, center.y + SUPPORT_Y, baseZ(currentOrientation));
+    const center = styleDefinition.centers[index];
+    const hitPoints = styleDefinition.hitPoints(center);
+    const base = new THREE.Vector3(
+      center.x,
+      center.y + styleDefinition.supportY,
+      baseZ(currentOrientation),
+    );
     const wrapper = new THREE.Group();
     wrapper.position.copy(base);
     rackGroup.add(wrapper);
@@ -229,31 +439,8 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
     preview.update(performance.now());
     applyShadows(preview.object);
     wrapper.add(preview.object);
-    return { wine, center, base, wrapper, preview, module, button: slots.get(wine.id) ?? null };
+    return { wine, center, base, hitPoints, wrapper, preview, button: slots.get(wine.id) ?? null };
   });
-
-  for (const slot of moduleSlots) {
-    slot.preview.object.traverse(child => {
-      if (!child.isMesh || !child.material) return;
-      const materials = Array.isArray(child.material) ? child.material : [child.material];
-      for (const material of materials) {
-        if (!material.color || dimmedMaterials.has(material)) continue;
-        dimmedMaterials.set(material, {
-          color: material.color.clone(),
-          envMapIntensity: Number.isFinite(material.envMapIntensity) ? material.envMapIntensity : null,
-        });
-      }
-    });
-  }
-
-  function applyRackDim() {
-    const factor = rackDimmed ? 0.51 : 1;
-    clayMaterial.color.copy(clayColor).multiplyScalar(factor);
-    for (const [material, state] of dimmedMaterials) {
-      material.color.copy(state.color).multiplyScalar(factor);
-      if (state.envMapIntensity !== null) material.envMapIntensity = state.envMapIntensity * factor;
-    }
-  }
 
   const activeRig = new THREE.Group();
   activeRig.visible = false;
@@ -335,14 +522,9 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
       let maxX = -Infinity;
       let minY = Infinity;
       let maxY = -Infinity;
-      for (let sample = 0; sample < 16; sample++) {
-        const angle = (sample / 16) * Math.PI * 2;
+      for (const point of slot.hitPoints) {
         scratchPoint
-          .set(
-            slot.center.x + Math.cos(angle) * BORE_EFFECTIVE,
-            slot.center.y + Math.sin(angle) * BORE_EFFECTIVE,
-            FRONT_Z,
-          )
+          .set(point.x, point.y, point.z)
           .multiplyScalar(rackScale)
           .applyQuaternion(rackQuaternion)
           .add(rackGroup.position);
@@ -366,7 +548,7 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
     layoutDirty = false;
     resizeViewport();
     const ratio = (frame.width / frame.height).toFixed(4);
-    if (rack.style.getPropertyValue('--clay-rack-ratio') !== ratio) rack.style.setProperty('--clay-rack-ratio', ratio);
+    if (rack.style.getPropertyValue('--cellar-rack-ratio') !== ratio) rack.style.setProperty('--cellar-rack-ratio', ratio);
     const rect = rack.getBoundingClientRect();
     if (rect.width > 0 && rect.height > 0) {
       const fit = Math.min(rect.width / frame.width, rect.height / frame.height);
@@ -402,7 +584,7 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
 
     scratchBase.copy(slot.base).multiplyScalar(rackScale).applyQuaternion(rackQuaternion).add(rackGroup.position);
     scratchDirection.set(0, 1, 0).applyQuaternion(rackQuaternion);
-    scratchBase.addScaledVector(scratchDirection, -SUPPORT_Y * rackScale * lift);
+    scratchBase.addScaledVector(scratchDirection, -styleDefinition.supportY * rackScale * lift);
     scratchDirection.set(0, 0, 1).applyQuaternion(rackQuaternion);
     scratchRack.copy(scratchBase).addScaledVector(scratchDirection, PULL_DISTANCE * rackScale * pull);
     scratchRack.y += extraLift * rackScale;
@@ -498,8 +680,6 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
       finished: false,
     };
     viewerHidesRack = false;
-    rackDimmed = true;
-    applyRackDim();
     updateVisibility();
     ensureFrame();
     return true;
@@ -524,8 +704,6 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
     disposeActive();
     if (transition) transition = null;
     viewerHidesRack = false;
-    rackDimmed = false;
-    applyRackDim();
     const slot = moduleSlots.find(candidate => candidate.wine.id === wine.id);
     if (!slot) return;
     const model = createBottleModel({
@@ -562,8 +740,6 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
     disposeActive();
     if (transition) transition = null;
     viewerHidesRack = false;
-    rackDimmed = false;
-    applyRackDim();
     updateVisibility();
     schedule();
   }
@@ -580,14 +756,10 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
     } else if (value === 'open' || value === 'info') {
       path = 1;
       viewerHidesRack = true;
-      rackDimmed = false;
-      applyRackDim();
       active.model.setMotion(value);
     } else if (value === 'parked') {
       path = 0;
       viewerHidesRack = false;
-      rackDimmed = false;
-      applyRackDim();
       active.model.setMotion(value);
     }
     updateVisibility();
@@ -681,8 +853,6 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
     },
     cancelTransition() {
       transition = null;
-      rackDimmed = false;
-      applyRackDim();
       updateVisibility();
       if (active) ensureFrame();
     },
@@ -741,13 +911,12 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
       for (const slot of moduleSlots) {
         slot.wrapper.remove(slot.preview.object);
         slot.preview.dispose();
-        rackGroup.remove(slot.module);
       }
       scene.remove(rackGroup);
       scene.remove(activeRig);
-      moduleGeometry.dispose();
-      clayMaterial.dispose();
-      grain.dispose();
+      for (const geometry of rackResources.geometries) geometry.dispose();
+      for (const material of rackResources.materials) material.dispose();
+      for (const texture of rackResources.textures) texture.dispose();
       lighting.dispose();
       for (const [button, styles] of buttonStyles) {
         button.style.left = styles.left;
@@ -758,8 +927,8 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
         button.style.transform = styles.transform;
       }
       buttonStyles.clear();
-      if (previousRatio === '') rack.style.removeProperty('--clay-rack-ratio');
-      else rack.style.setProperty('--clay-rack-ratio', previousRatio, previousRatioPriority);
+      if (previousRatio === '') rack.style.removeProperty('--cellar-rack-ratio');
+      else rack.style.setProperty('--cellar-rack-ratio', previousRatio, previousRatioPriority);
       renderer.dispose();
       renderer.forceContextLoss();
       canvas.remove();

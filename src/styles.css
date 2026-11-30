@@ -5,15 +5,15 @@
 body { margin: 0; }
 button { font: inherit; color: inherit; }
 button, .bottle-stage { -webkit-tap-highlight-color: transparent; }
-button:focus-visible, .bottle-stage:focus-visible, .cellar-settings-panel select:focus-visible { outline: 2px solid #9a603b; outline-offset: 6px; }
+button:focus-visible, a:focus-visible, .bottle-stage:focus-visible, .cellar-settings-panel select:focus-visible { outline: 2px solid #9a603b; outline-offset: 6px; }
 .cellar { max-width: 430px; margin: 0 auto; transition: filter .5s, opacity .5s; }
 .cellar-landing { --cellar-min-inset: 27px; --slot-width: 140px; --slot-gap: 12px; --cellar-inset: max(var(--cellar-min-inset), calc((100% - 2 * var(--slot-width) - var(--slot-gap)) / 2)); height: 100vh; height: 100dvh; display: flex; flex-direction: column; padding: clamp(12px, 5svh, 51px) var(--cellar-inset) max(var(--cellar-inset), env(safe-area-inset-bottom)); }
-.cellar.is-dimmed { filter: brightness(.51); }
+/* Legacy arches dim their DOM rack; the shared scene stays visually constant. */
+.cellar.is-dimmed[data-cellar-style='arches'] { filter: brightness(.51); }
 .cellar-header { text-align: center; padding-bottom: clamp(18px, 3svh, 28px); }
 .brand-mark { font-family: Georgia, serif; color: #9a603b; font-size: clamp(22px, 4.6svh, 39px); line-height: 1; margin-bottom: clamp(6px, 2svh, 20px); }
 h1 { font-family: 'Manrope', sans-serif; font-size: clamp(30px, 5.8svh, 49px); font-weight: 500; letter-spacing: -.07em; margin: 0; line-height: 1.1; }
 h1 > span { color: #9a603b; }
-.cellar-settings-trigger { margin-top: 8px; padding: 0; border: 0; background: transparent; color: #817769; font-size: 12px; cursor: pointer; }
 .cellar-settings-panel { width: min(340px, calc(100% - 40px)); max-height: calc(100dvh - 40px); padding: 24px; border: 1px solid #c6bba5; border-radius: 16px; background: #f3efe5ed; color: inherit; box-shadow: 0 8px 32px #332e2526; font-size: 12px; }
 .cellar-settings-panel[open] { display: grid; gap: 12px; }
 .cellar-settings-panel::backdrop { background: transparent; }
@@ -29,63 +29,18 @@ h1 > span { color: #9a603b; }
 .recess::after { content: ''; position: absolute; bottom: 0; left: 5px; right: 5px; height: 28px; border-radius: 50%; background: radial-gradient(ellipse, #171b13aa, transparent 68%); }
 .resting-bottle { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform: scale(var(--slot-scale, .78)); }
 .is-empty .resting-bottle { visibility: hidden; }
-.cellar-footer { height: clamp(140px, 24vw, 370px); display: flex; justify-content: center; align-items: flex-end; overflow: hidden; }
-.footer-wordmark { flex: none; margin: 0; transform: translateY(.23em); font-family: 'Manrope', sans-serif; font-size: min(16vw, 340px); line-height: .8; font-weight: 500; letter-spacing: -.08em; white-space: nowrap; color: #a69b88; opacity: .55; -webkit-mask-image: linear-gradient(#000 0%, #0009 58%, transparent 100%); mask-image: linear-gradient(#000 0%, #0009 58%, transparent 100%); }
+.cellar-footer { height: clamp(160px, 26vw, 380px); display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: clamp(18px, 3vw, 34px); overflow: hidden; }
+.cellar-footer-sections { flex: none; display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: clamp(18px, 4vw, 56px); width: 100%; padding: 0 24px; }
+.footer-section { min-width: 0; }
+.footer-heading { margin: 0; font-family: 'Manrope', sans-serif; font-size: clamp(20px, 2.4vw, 28px); font-weight: 500; line-height: 1.2; letter-spacing: -.04em; }
+.footer-heading a, .footer-heading button { display: inline-block; padding: 2px 0; border: 0; background: none; color: #67466f; font: inherit; letter-spacing: inherit; text-decoration: none; text-decoration-thickness: 1px; text-underline-offset: .22em; cursor: pointer; }
+.footer-heading a:hover, .footer-heading a:focus-visible, .footer-heading button:hover, .footer-heading button:focus-visible { text-decoration: underline; }
+.footer-heading a:focus-visible, .footer-heading button:focus-visible { outline-color: #67466f; }
+.footer-wordmark { flex: none; margin: 0; transform: translateY(.23em); font-family: 'Manrope', sans-serif; font-size: min(16vw, 340px); line-height: .8; font-weight: 500; letter-spacing: -.08em; white-space: nowrap; color: #8b7590; opacity: .4; -webkit-mask-image: linear-gradient(#000 0%, #0009 58%, transparent 100%); mask-image: linear-gradient(#000 0%, #0009 58%, transparent 100%); }
 
-/* The wooden rack keeps the slot centers used by the bottle pickup path. */
-.rack[data-cellar-style='wood'] {
-  position: relative;
-  isolation: isolate;
-  flex-basis: 444px;
-  --rack-material: repeating-linear-gradient(2deg, #d6a16b12 0 1px, #24130d24 1px 3px, transparent 3px 7px), repeating-linear-gradient(177deg, transparent 0 11px, #e1aa7720 12px, #1e100c55 13px, transparent 15px 23px), linear-gradient(90deg, #493023, #795036 28%, #513225 53%, #82553a 78%, #452a20);
-  background: var(--rack-material);
-}
-.rack[data-cellar-style='wood']::before {
-  content: '';
-  position: absolute;
-  inset: -12px;
-  z-index: -1;
-  pointer-events: none;
-  background: var(--rack-material);
-  border: 1px solid #352219;
-  box-shadow: inset 0 2px 1px #c0926480, inset 2px 0 2px #ba895d40, inset -2px -3px 3px #24160eb3, 0 3px 7px #30201526;
-}
-.rack[data-cellar-style='wood'] .slot { container-type: size; }
-.rack[data-cellar-style='wood']::after {
-  content: '';
-  position: absolute;
-  top: -11px;
-  bottom: -11px;
-  left: calc(50% - var(--slot-gap) / 2);
-  width: var(--slot-gap);
-  pointer-events: none;
-  background: repeating-linear-gradient(91deg, #b2825133 0 1px, transparent 1px 3px, #21150c55 4px, transparent 5px 7px), linear-gradient(90deg, #956642, #5c3d2b 35%, #68432f 80%, #362117);
-  box-shadow: inset 1px 0 #c08e5b77, inset -1px 0 #24170dcc;
-}
-.rack[data-cellar-style='wood'] .recess {
-  width: 100%;
-  height: 100%;
-  border-radius: 0;
-  background: repeating-linear-gradient(93deg, transparent 0 4px, #160c0840 5px, #bc824b12 6px, transparent 7px 12px), conic-gradient(from 45deg, #52321c 0 25%, #855831 25% 50%, #684126 50% 75%, #2d1c13 75% 100%);
-  box-shadow: inset 0 3px 8px #100b08b3, inset 2px 0 3px #1a0f0a99, inset -1px 0 #c4945f40, inset 0 -1px #d6a77380, 0 1px #21140f;
-}
-.rack[data-cellar-style='wood'] .recess::before {
-  content: '';
-  position: absolute;
-  inset: 14px 17px 18px;
-  background: repeating-linear-gradient(2deg, transparent 0 9px, #a7703410 10px, transparent 12px 19px), radial-gradient(ellipse at 56% 76%, #372619, #1d150f 65%, #100d09);
-  box-shadow: 0 0 9px 3px #100b0899, inset 0 9px 14px #08070499;
-}
-.rack[data-cellar-style='wood'] .recess::after {
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 18px;
-  border-radius: 0;
-  clip-path: polygon(0 100%, 12% 0, 88% 0, 100% 100%);
-  background: repeating-linear-gradient(88deg, transparent 0 5px, #2a180d55 6px, transparent 7px 12px), linear-gradient(#432b18, #9b6a3e 90%, #bd8d58);
-}
-/* Clay geometry lives in the shared scene; buttons are projected hit areas only. */
+/* Wood and clay are real 3D geometry projected from the shared scene; the
+   native slot buttons are exact hit areas over the drawn compartments. */
+.rack[data-cellar-style='wood'],
 .rack[data-cellar-style='clay'] {
   display: block;
   position: relative;
@@ -93,10 +48,11 @@ h1 > span { color: #9a603b; }
   width: 100%;
   min-height: 0;
   max-height: 100%;
-  aspect-ratio: var(--clay-rack-ratio, .6);
+  aspect-ratio: var(--cellar-rack-ratio, .6);
   margin: auto 0 0;
   background: none;
 }
+.rack[data-cellar-style='wood'] .slot,
 .rack[data-cellar-style='clay'] .slot {
   position: absolute;
   z-index: 2;
@@ -107,6 +63,7 @@ h1 > span { color: #9a603b; }
   background: transparent;
   overflow: visible;
 }
+.rack[data-cellar-style='wood'] .slot:focus-visible,
 .rack[data-cellar-style='clay'] .slot:focus-visible { outline-offset: -4px; }
 
 /* The canvas is anchored at the bottle base, shared by recess and reveal views. */
