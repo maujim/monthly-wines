@@ -33,6 +33,9 @@ function snapshotMotion(motion) {
 
 const BACK_REVEAL_ANGULAR_SPEED = Math.PI;
 const BACK_REVEAL_ANGULAR_TOLERANCE = 1e-6;
+const BACK_REVEAL_SPIN_DURATION = 2400;
+const BACK_REVEAL_SPIN_TURNS = 3;
+const BACK_REVEAL_SPIN_ANGLE = BACK_REVEAL_SPIN_TURNS * Math.PI * 2;
 
 function wrapText(context, text, x, y, width, lineHeight) {
   let line = '';
@@ -245,6 +248,7 @@ export function createBottleModel({ wine, revealed, reducedMotion, motion = 'par
   const verticalAxis = new THREE.Vector3(0, 1, 0);
   const backRotation = new THREE.Quaternion().setFromAxisAngle(verticalAxis, Math.PI);
   const revealStartRotation = new THREE.Quaternion();
+  const revealSpinRotation = new THREE.Quaternion();
   const returnStartQuaternion = new THREE.Quaternion();
   const identityRotation = new THREE.Quaternion();
   const revealStartEuler = new THREE.Euler(0, 0, 0, 'XYZ');
@@ -293,6 +297,12 @@ export function createBottleModel({ wine, revealed, reducedMotion, motion = 'par
           'XYZ',
         );
         turntable.quaternion.setFromEuler(revealEuler);
+      } else if (backReveal.style === 'spin-loop') {
+        // Slerp alone cannot encode extra revolutions, so premultiply a continuous
+        // Y-axis spin that unwinds exactly at the end, leaving the aligned pose.
+        const eased = revealProgress * revealProgress * (3 - 2 * revealProgress);
+        revealSpinRotation.setFromAxisAngle(verticalAxis, BACK_REVEAL_SPIN_ANGLE * eased);
+        turntable.quaternion.copy(revealStartRotation).slerp(backRotation, eased).premultiply(revealSpinRotation);
       } else turntable.quaternion.copy(revealStartRotation).slerp(backRotation, revealProgress);
     }
     const opening = currentMotion === 'opening';
@@ -414,7 +424,9 @@ export function createBottleModel({ wine, revealed, reducedMotion, motion = 'par
       backReveal = {
         style,
         startedAt: performance.now(),
-        duration: style === 'axis-steps' ? 600 : angularError / BACK_REVEAL_ANGULAR_SPEED * 1000,
+        duration: style === 'axis-steps' ? 600
+          : style === 'spin-loop' ? BACK_REVEAL_SPIN_DURATION
+            : angularError / BACK_REVEAL_ANGULAR_SPEED * 1000,
         onComplete,
       };
       return 'started';

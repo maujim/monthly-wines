@@ -327,6 +327,13 @@ export default function App() {
 
   const sharedScene = sceneStyle && view.origin ? scene : null;
 
+  function openWorkbench(event) {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    history.pushState(null, '', DEFAULT_WINE_PATH);
+    setView({ state: 'wine', wine: defaultWine });
+  }
+
   return <>
     {cellarVisible && <>
       <main className={`cellar ${selected ? 'is-dimmed' : ''}`} data-cellar-style={cellarStyle} inert={selected}>
@@ -356,7 +363,7 @@ export default function App() {
       <footer className="cellar-footer" inert={selected}>
         <div className="cellar-footer-sections">
           <section className="footer-section">
-            <h2 className="footer-heading"><a href={DEFAULT_WINE_PATH}>Bottle workbench</a></h2>
+            <h2 className="footer-heading"><a href={DEFAULT_WINE_PATH} onClick={openWorkbench}>Bottle workbench</a></h2>
           </section>
           <section className="footer-section">
             <h2 className="footer-heading"><button type="button" onClick={() => settingsDialog.current.showModal()}>Settings</button></h2>
@@ -389,6 +396,7 @@ export default function App() {
         <select id="info-animation-style" value={infoAnimationStyle} onChange={event => setInfoAnimationStyle(event.target.value)}>
           <option value="shortest">Shortest path (angular speed)</option>
           <option value="axis-steps">Three-axis (200 ms × 3)</option>
+          <option value="spin-loop">Spin loop · 2.4 seconds</option>
         </select>
       </dialog>
     </>}
