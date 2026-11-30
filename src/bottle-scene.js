@@ -184,8 +184,6 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion 
   const deltaRotation = new THREE.Quaternion();
   const localDelta = new THREE.Quaternion();
   const leanInverse = new THREE.Quaternion();
-  const vertical = new THREE.Vector3();
-  const stage = host.closest('.bottle-stage');
   let dragBounds = null;
   function spherePoint(x, y, bounds, target) {
     const radius = Math.min(bounds.width, bounds.height) * 0.45;
@@ -216,14 +214,6 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion 
     // A fixed center-pivoted lean, not an automatic spin; straighten for the recess.
     lean.rotation.z = THREE.MathUtils.degToRad(10) * (1 - tilt);
     lean.position.y = 190 + 8 * (1 - tilt);
-    if (stage && currentMotion === 'open') {
-      // Keep a sideways or upside-down bottle inside the same viewport.
-      vertical.set(0, 1, 0).applyQuaternion(turntable.quaternion).applyQuaternion(lean.quaternion);
-      const width = 110 * Math.sqrt(Math.max(0, 1 - vertical.x ** 2)) + 380 * Math.abs(vertical.x);
-      const height = 110 * Math.sqrt(Math.max(0, 1 - vertical.y ** 2)) + 380 * Math.abs(vertical.y);
-      const scale = Number(host.closest('.bottle-carrier').style.getPropertyValue('--view-scale')) || 1;
-      turntable.scale.setScalar(Math.min(1, (stage.clientWidth - 20) / scale / width, (stage.clientHeight - 24) / scale / height));
-    } else turntable.scale.setScalar(1);
     const art = host.parentElement.querySelector('.shader-source canvas');
     if (front && art && art.width && (!reducedMotion || !captured) && now - lastArt >= 100) {
       paintFront(front, wine, art);

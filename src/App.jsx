@@ -41,7 +41,7 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
   useLayoutEffect(() => {
     const stage = panel.current.querySelector('.bottle-stage');
     const fit = () => {
-      viewScale.current = Math.max(0.1, Math.min((stage.clientHeight - 24) / 400, (stage.clientWidth - 12) / 180));
+      viewScale.current = 0.91 * Math.max(0.1, Math.min((stage.clientHeight - 24) / 400, (stage.clientWidth - 12) / 180));
       carrier.current.style.setProperty('--view-scale', viewScale.current);
     };
     fit();
