@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-const WIDTH = 440;
-const HEIGHT = 520;
+export const BOTTLE_FRAME = { width: 440, height: 520, aboveBase: 430 };
+export const BOTTLE_TRANSITION = { duration: 1300, pullEnd: 0.35, returnStart: 0.7 };
 
 function wrapText(context, text, x, y, width, lineHeight) {
   let line = '';
@@ -50,18 +50,18 @@ function paintBack(canvas, wine) {
   context.fillStyle = '#302c26';
   context.font = '24px Georgia';
   let y = wrapText(context, wine.description, 200, 46, 328, 32);
-  const star = () => {
+  const star = y => {
     context.fillStyle = '#8f754b';
     context.font = '48px Georgia';
     context.fillText('✳', 200, y + 31);
-    y += 64;
     context.fillStyle = '#302c26';
+    return y + 64;
   };
-  star();
+  y = star(y);
   context.font = 'italic 24px Georgia';
   y = wrapText(context, wine.tastingNote, 200, y, 328, 32);
-  star();
-  context.font = '26px sans-serif';
+  y = star(y);
+  context.font = '26px Georgia';
   for (const [name, value] of [['Style', wine.style], ['Region', wine.region], ['Vintage', wine.vintage]]) {
     if (!value) continue;
     context.textAlign = 'left';
@@ -69,23 +69,22 @@ function paintBack(canvas, wine) {
     context.fillText(name, 30, y);
     context.textAlign = 'right';
     context.fillStyle = '#302c26';
-    // Keep long regions and styles inside the label without truncating them.
     context.fillText(value, 370, y, 255);
     y += 39;
   }
 }
 
-export function createBottleScene(host, { wine, revealed, reducedMotion, motion }) {
+export function createBottleScene(host, { wine, revealed, reducedMotion, motion, artwork }) {
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.setSize(WIDTH, HEIGHT);
+  renderer.setSize(BOTTLE_FRAME.width, BOTTLE_FRAME.height);
   renderer.setClearColor(0x000000, 0);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.15;
   host.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  const camera = new THREE.OrthographicCamera(-220, 220, 430, -90, 1, 2000);
+  const camera = new THREE.OrthographicCamera(-BOTTLE_FRAME.width / 2, BOTTLE_FRAME.width / 2, BOTTLE_FRAME.aboveBase, BOTTLE_FRAME.aboveBase - BOTTLE_FRAME.height, 1, 2000);
   camera.position.z = 800;
   const environment = new RoomEnvironment();
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -111,16 +110,14 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion 
   scene.add(bottle);
   const geometries = [];
   const materials = [];
-  const textures = [];
-  function mesh(geometry, material, parent = model) {
+  function mesh(geometry, material) {
     geometries.push(geometry);
     materials.push(material);
     const object = new THREE.Mesh(geometry, material);
-    parent.add(object);
+    model.add(object);
     return object;
   }
 
-  // The profile is revolved into one continuous, smoothly shaded surface.
   const profile = [[0, 10], [20, 8], [43, 2], [51, 2], [54.7, 7], [55, 18], [55, 216], [54.5, 230], [51, 243], [42, 258], [28, 280], [19, 296], [17.5, 307], [17.5, 369], [19, 372], [19, 378], [0, 378]];
   const curve = new THREE.CatmullRomCurve3(profile.map(([r, y]) => new THREE.Vector3(r, y, 0)), false, 'centripetal');
   const geometry = new THREE.LatheGeometry(curve.getPoints(180).map(p => new THREE.Vector2(Math.max(0, p.x), p.y)), 128);
@@ -152,33 +149,27 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion 
     ring.position.y = y;
   }
 
-  let front;
-  let frontTexture;
-  let back;
-  let backTexture;
-  if (revealed) {
-    front = labelCanvas();
-    back = labelCanvas();
-    paintFront(front, wine);
-    paintBack(back, wine);
-    for (const [canvas, angle] of [[front, -0.9], [back, Math.PI - 0.9]]) {
-      const texture = new THREE.CanvasTexture(canvas);
-      texture.colorSpace = THREE.SRGBColorSpace;
-      texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-      textures.push(texture);
-      if (canvas === front) frontTexture = texture;
-      else backTexture = texture;
-      const label = mesh(new THREE.CylinderGeometry(55.35, 55.35, 168, 96, 1, true, angle, 1.8), new THREE.MeshBasicMaterial({ map: texture, toneMapped: false, side: THREE.FrontSide }));
-      label.position.y = 124;
-    }
-  }
+  const labels = revealed ? [
+    { angle: -0.9, paint: paintFront },
+    { angle: Math.PI - 0.9, paint: paintBack },
+  ].map(({ angle, paint }) => {
+    const canvas = labelCanvas();
+    paint(canvas, wine);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    const label = mesh(
+      new THREE.CylinderGeometry(55.35, 55.35, 168, 96, 1, true, angle, 1.8),
+      new THREE.MeshBasicMaterial({ map: texture, toneMapped: false, side: THREE.FrontSide }),
+    );
+    label.position.y = 124;
+    return { canvas, texture };
+  }) : [];
 
   let frame;
-  let disposed = false;
   let currentMotion = motion;
   let start = performance.now();
   let lastArt = -Infinity;
-  let captured = false;
   const previousPointer = new THREE.Vector3();
   const nextPointer = new THREE.Vector3();
   const deltaRotation = new THREE.Quaternion();
@@ -199,31 +190,28 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion 
     turntable.quaternion.premultiply(localDelta).normalize();
   }
   const draw = now => {
-    if (disposed) return;
-    const progress = reducedMotion ? 1 : Math.min(1, (now - start) / 1300);
+    const progress = reducedMotion ? 1 : Math.min(1, (now - start) / BOTTLE_TRANSITION.duration);
     let tilt = 0;
     if (currentMotion === 'parked') tilt = 1;
     else if (currentMotion === 'opening') {
-      const t = THREE.MathUtils.clamp((progress - 0.35) / 0.65, 0, 1);
+      const t = THREE.MathUtils.clamp((progress - BOTTLE_TRANSITION.pullEnd) / (1 - BOTTLE_TRANSITION.pullEnd), 0, 1);
       tilt = 1 - t * t * (3 - 2 * t);
     } else if (currentMotion === 'closing') {
-      const t = THREE.MathUtils.clamp(progress / 0.7, 0, 1);
+      const t = THREE.MathUtils.clamp(progress / BOTTLE_TRANSITION.returnStart, 0, 1);
       tilt = t * t * (3 - 2 * t);
     }
     bottle.rotation.x = -tilt * Math.PI / 2;
-    // A fixed center-pivoted lean, not an automatic spin; straighten for the recess.
     lean.rotation.z = THREE.MathUtils.degToRad(10) * (1 - tilt);
     lean.position.y = 190 + 8 * (1 - tilt);
-    const art = host.parentElement.querySelector('.shader-source canvas');
-    if (front && art && art.width && (!reducedMotion || !captured) && now - lastArt >= 100) {
-      paintFront(front, wine, art);
-      frontTexture.needsUpdate = true;
-      // Repeat a crop of the same live artwork across the bottom tenth of the back.
-      const stripHeight = Math.round(back.height * 0.1);
-      const cropHeight = art.width * stripHeight / back.width;
-      back.getContext('2d').drawImage(art, 0, art.height - cropHeight, art.width, cropHeight, 0, back.height - stripHeight, back.width, stripHeight);
-      backTexture.needsUpdate = true;
-      captured = true;
+    const art = artwork?.querySelector('canvas');
+    if (labels.length && art && art.width && (!reducedMotion || lastArt === -Infinity) && now - lastArt >= 100) {
+      const [front, back] = labels;
+      paintFront(front.canvas, wine, art);
+      front.texture.needsUpdate = true;
+      const stripHeight = Math.round(back.canvas.height * 0.1);
+      const cropHeight = art.width * stripHeight / back.canvas.width;
+      back.canvas.getContext('2d').drawImage(art, 0, art.height - cropHeight, art.width, cropHeight, 0, back.canvas.height - stripHeight, back.canvas.width, stripHeight);
+      back.texture.needsUpdate = true;
       lastArt = now;
     }
     renderer.render(scene, camera);
@@ -247,7 +235,6 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion 
     endRotation() { dragBounds = null; },
     rotateBy(x, y) {
       const distance = Math.hypot(x, y);
-      if (!distance) return;
       nextPointer.set(y, x, 0).normalize();
       deltaRotation.setFromAxisAngle(nextPointer, distance * 0.01);
       applyRotation(deltaRotation);
@@ -255,11 +242,10 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion 
     resetRotation() { dragBounds = null; turntable.quaternion.identity(); },
     setMotion(value) { if (value !== currentMotion) { currentMotion = value; start = performance.now(); } },
     dispose() {
-      disposed = true;
       cancelAnimationFrame(frame);
       geometries.forEach(item => item.dispose());
       materials.forEach(item => item.dispose());
-      textures.forEach(item => item.dispose());
+      labels.forEach(({ texture }) => texture.dispose());
       environmentMap.dispose();
       ribs.dispose();
       renderer.dispose();

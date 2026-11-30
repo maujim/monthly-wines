@@ -26,8 +26,8 @@ h1 > span { color: #9a603b; }
 
 /* The canvas is anchored at the bottle base, shared by recess and reveal views. */
 .bottle { position: absolute; width: 0; height: 0; pointer-events: none; }
-.bottle-canvas { position: absolute; left: -220px; top: -430px; width: 440px; height: 520px; }
-.bottle-canvas canvas { display: block; width: 440px; height: 520px; }
+.bottle-canvas { position: absolute; left: calc(var(--bottle-width) / -2); top: calc(-1 * var(--bottle-above-base)); width: var(--bottle-width); height: var(--bottle-height); }
+.bottle-canvas canvas { display: block; width: 100%; height: 100%; }
 .shader-source { position: absolute; width: 200px; height: 234px; opacity: 0; pointer-events: none; }
 
 .wine-overlay { position: fixed; inset: 0; z-index: 10; overflow: hidden; overscroll-behavior: contain; background: #f3efe5; transition: background .6s; }
@@ -36,7 +36,7 @@ h1 > span { color: #9a603b; }
 .close-button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; color: #817769; cursor: pointer; }
 .close-button span { font-size: 23px; line-height: 1; font-weight: 400; }
 .bottle-stage { position: relative; min-height: 0; perspective: 1100px; touch-action: none; cursor: grab; user-select: none; }
-.bottle-stage:active { cursor: grabbing; }
+.bottle-stage[data-dragging] { cursor: grabbing; }
 .bottle-carrier { position: absolute; left: 50%; top: calc(100% - 16px); width: 0; height: 0; transform-style: preserve-3d; transform: scale(var(--view-scale, 1)); }
 .bottle-shadow { position: absolute; bottom: -3px; left: calc(50% - 65px); width: 130px; height: 16px; border-radius: 50%; background: radial-gradient(ellipse, #34332530, transparent 68%); filter: blur(8px); }
 .wine-details { padding: 24px 0 12px; text-align: center; }
