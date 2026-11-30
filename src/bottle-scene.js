@@ -4,6 +4,8 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 export const BOTTLE_FRAME = { width: 440, height: 520, aboveBase: 430 };
 export const BOTTLE_TRANSITION = { duration: 1300, pullEnd: 0.35, returnStart: 0.7 };
 
+const BACK_REVEAL_DURATION = 2400;
+
 function wrapText(context, text, x, y, width, lineHeight) {
   let line = '';
   for (const word of text.split(/\s+/)) {
@@ -176,6 +178,22 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion,
   const localDelta = new THREE.Quaternion();
   const leanInverse = new THREE.Quaternion();
   let dragBounds = null;
+  const verticalAxis = new THREE.Vector3(0, 1, 0);
+  const backRotation = new THREE.Quaternion().setFromAxisAngle(verticalAxis, Math.PI);
+  const revealStartRotation = new THREE.Quaternion();
+  const revealSpin = new THREE.Quaternion();
+  const defaultLean = THREE.MathUtils.degToRad(10);
+  let restingLean = defaultLean;
+  let backReveal = null;
+  function finishBackReveal() {
+    turntable.quaternion.copy(backRotation);
+    restingLean = 0;
+    bottle.rotation.x = 0;
+    lean.rotation.z = 0;
+    const complete = backReveal.onComplete;
+    backReveal = null;
+    return complete;
+  }
   function spherePoint(x, y, bounds, target) {
     const radius = Math.min(bounds.width, bounds.height) * 0.45;
     target.set((x - bounds.left - bounds.width / 2) / radius, -(y - bounds.top - bounds.height / 2) / radius, 0);
@@ -190,6 +208,19 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion,
     turntable.quaternion.premultiply(localDelta).normalize();
   }
   const draw = now => {
+    let onRevealComplete = null;
+    if (backReveal) {
+      const revealProgress = Math.min(1, (now - backReveal.startedAt) / BACK_REVEAL_DURATION);
+      if (revealProgress === 1) onRevealComplete = finishBackReveal();
+      else {
+        const eased = revealProgress * revealProgress * (3 - 2 * revealProgress);
+        // Correct any dragged tilt while adding three complete Y-axis turns.
+        turntable.quaternion.copy(revealStartRotation).slerp(backRotation, eased);
+        revealSpin.setFromAxisAngle(verticalAxis, Math.PI * 6 * eased);
+        turntable.quaternion.premultiply(revealSpin);
+        restingLean = backReveal.lean * (1 - eased);
+      }
+    }
     const progress = reducedMotion ? 1 : Math.min(1, (now - start) / BOTTLE_TRANSITION.duration);
     let tilt = 0;
     if (currentMotion === 'parked') tilt = 1;
@@ -201,7 +232,7 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion,
       tilt = t * t * (3 - 2 * t);
     }
     bottle.rotation.x = -tilt * Math.PI / 2;
-    lean.rotation.z = THREE.MathUtils.degToRad(10) * (1 - tilt);
+    lean.rotation.z = restingLean * (1 - tilt);
     lean.position.y = 190 + 8 * (1 - tilt);
     const art = artwork?.querySelector('canvas');
     if (labels.length && art && art.width && (!reducedMotion || lastArt === -Infinity) && now - lastArt >= 100) {
@@ -217,16 +248,18 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion,
     renderer.render(scene, camera);
     // Recesses are static; only the selected bottle needs a render loop.
     if (revealed) frame = requestAnimationFrame(draw);
+    onRevealComplete?.();
   };
   draw(performance.now());
 
   return {
     beginRotation(x, y, bounds) {
+      if (backReveal) return;
       dragBounds = bounds;
       spherePoint(x, y, bounds, previousPointer);
     },
     rotateTo(x, y) {
-      if (!dragBounds) return;
+      if (!dragBounds || backReveal) return;
       spherePoint(x, y, dragBounds, nextPointer);
       deltaRotation.setFromUnitVectors(previousPointer, nextPointer);
       applyRotation(deltaRotation);
@@ -234,14 +267,33 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion,
     },
     endRotation() { dragBounds = null; },
     rotateBy(x, y) {
+      if (backReveal) return;
       const distance = Math.hypot(x, y);
       nextPointer.set(y, x, 0).normalize();
       deltaRotation.setFromAxisAngle(nextPointer, distance * 0.01);
       applyRotation(deltaRotation);
     },
-    resetRotation() { dragBounds = null; turntable.quaternion.identity(); },
+    showBack(onComplete) {
+      if (backReveal) return;
+      dragBounds = null;
+      backReveal = { startedAt: performance.now(), lean: restingLean, onComplete };
+      revealStartRotation.copy(turntable.quaternion);
+      if (reducedMotion) {
+        const complete = finishBackReveal();
+        renderer.render(scene, camera);
+        complete?.();
+      }
+    },
+    resetRotation() {
+      dragBounds = null;
+      backReveal = null;
+      restingLean = defaultLean;
+      turntable.quaternion.identity();
+    },
     setMotion(value) { if (value !== currentMotion) { currentMotion = value; start = performance.now(); } },
     dispose() {
+      backReveal = null;
+      dragBounds = null;
       cancelAnimationFrame(frame);
       geometries.forEach(item => item.dispose());
       materials.forEach(item => item.dispose());

@@ -33,7 +33,9 @@ function useReducedMotion() {
 function WineView({ wine, origin, onClose, reducedMotion }) {
   const stage = useRef(null);
   const carrier = useRef(null);
-  const closeButton = useRef(null);
+  const returnButton = useRef(null);
+  const infoButton = useRef(null);
+  const activePointer = useRef(null);
   const model = useRef(null);
   const [phase, setPhase] = useState(origin ? 'opening' : 'open');
 
@@ -49,11 +51,11 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
   }, []);
 
   useLayoutEffect(() => {
-    closeButton.current.focus({ preventScroll: true });
+    returnButton.current.focus({ preventScroll: true });
   }, []);
 
   useLayoutEffect(() => {
-    if (!origin || phase === 'open') return;
+    if (!origin || (phase !== 'opening' && phase !== 'closing')) return;
     const returning = phase === 'closing';
     let animation;
     const start = () => {
@@ -86,6 +88,9 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
 
   const endDrag = useCallback(() => {
     model.current.endRotation();
+    const pointer = activePointer.current;
+    activePointer.current = null;
+    if (pointer !== null && stage.current.hasPointerCapture(pointer)) stage.current.releasePointerCapture(pointer);
     stage.current.removeAttribute('data-dragging');
   }, []);
 
@@ -95,11 +100,18 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
   }, [endDrag]);
 
   function close() {
-    if (phase !== 'open') return;
+    if (phase !== 'open' && phase !== 'info') return;
     endDrag();
     model.current.resetRotation();
     if (!origin) { onClose(); return; }
     setPhase('closing');
+  }
+
+  function showInfo() {
+    if (phase !== 'open') return;
+    endDrag();
+    setPhase('info');
+    model.current.showBack(() => setPhase('open'));
   }
 
   function keyDown(event) {
@@ -109,16 +121,16 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
       return;
     }
     if (event.key !== 'Tab') return;
-    const controls = [closeButton.current, stage.current];
+    const controls = [stage.current, returnButton.current, infoButton.current].filter(control => !control.disabled);
     const index = controls.indexOf(document.activeElement);
     event.preventDefault();
-    controls[(index + (event.shiftKey ? -1 : 1) + controls.length) % controls.length].focus();
+    const next = index < 0 ? (event.shiftKey ? controls.length - 1 : 0) : (index + (event.shiftKey ? -1 : 1) + controls.length) % controls.length;
+    controls[next].focus();
   }
 
   return <div className={`wine-overlay ${phase}`} role="dialog" aria-modal="true" aria-labelledby="wine-name" onKeyDown={keyDown}>
     <div className="wine-sheet">
-      <div className="wine-toolbar"><button ref={closeButton} className="close-button" aria-label="Close" onClick={close}><span aria-hidden="true">×</span></button></div>
-      <div ref={stage} className="bottle-stage" role="group" tabIndex={0} aria-label="Rotate bottle freely. Drag in any direction, use arrow keys, or press Home to reset." aria-roledescription="3D model"
+      <div ref={stage} className="bottle-stage" role="group" tabIndex={0} aria-busy={phase === 'info'} aria-label={phase === 'info' ? 'Turning bottle to the back label. Rotation will be available when finished.' : 'Rotate bottle freely. Drag in any direction, use arrow keys, or press Home to reset.'} aria-roledescription="3D model"
         onKeyDown={event => {
           if (phase !== 'open') return;
           if (event.key === 'Home') {
@@ -135,10 +147,11 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
           if (phase !== 'open' || !event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0)) return;
           model.current.beginRotation(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect());
           event.currentTarget.setPointerCapture(event.pointerId);
+          activePointer.current = event.pointerId;
           event.currentTarget.dataset.dragging = 'true';
         }}
         onPointerMove={event => {
-          if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+          if (phase !== 'open' || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
           if (event.pointerType === 'mouse' && (event.buttons & 1) === 0) {
             event.currentTarget.releasePointerCapture(event.pointerId);
             endDrag();
@@ -153,6 +166,10 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
       <section className="wine-details">
         <h2 id="wine-name">{wine.name}</h2>
         <p className="wine-meta">{[wine.color, wine.region, wine.vintage].filter(Boolean).join(' · ')}</p>
+        <div className="wine-actions">
+          <button ref={returnButton} className="wine-action wine-action-return" onClick={close}>Return to cellar</button>
+          <button ref={infoButton} className="wine-action wine-action-info" disabled={phase !== 'open'} onClick={showInfo}>More info</button>
+        </div>
       </section>
     </div>
   </div>;
