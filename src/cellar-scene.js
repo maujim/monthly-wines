@@ -457,6 +457,90 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
     return { wine, center, base, hitPoints, wrapper, preview, button: slots.get(wine.id) ?? null };
   });
 
+  // Rack-only appearance fade. Cache each material once so fading never traverses or
+  // allocates per frame; the selected bottle lives in activeRig and is untouched.
+  const rackMaterialStates = [];
+  const rackMaterialsSeen = new Set();
+  const rackShadowCasters = [];
+  const rackShadowCasterSeen = new Set();
+  let rackFade = 1;
+  let rackShadowsSuppressed = false;
+
+  function registerRackMaterial(material) {
+    if (!material || rackMaterialsSeen.has(material)) return;
+    rackMaterialsSeen.add(material);
+    const entry = {
+      material,
+      opacity: material.opacity,
+      transparent: material.transparent,
+      depthWrite: material.depthWrite,
+    };
+    rackMaterialStates.push(entry);
+    if (rackFade < 1) {
+      if (!material.transparent) {
+        material.transparent = true;
+        material.needsUpdate = true;
+      }
+      material.opacity = entry.opacity * rackFade;
+      material.depthWrite = false;
+    }
+  }
+
+  function registerRackShadowCaster(mesh) {
+    if (!mesh.castShadow || rackShadowCasterSeen.has(mesh)) return;
+    rackShadowCasterSeen.add(mesh);
+    rackShadowCasters.push({ mesh, castShadow: true });
+    if (rackShadowsSuppressed) mesh.castShadow = false;
+  }
+
+  function registerRackSubtree(root) {
+    root.traverse(child => {
+      if (!child.isMesh) return;
+      registerRackShadowCaster(child);
+      const materials = Array.isArray(child.material) ? child.material : [child.material];
+      for (const material of materials) registerRackMaterial(material);
+    });
+  }
+
+  registerRackSubtree(rackGroup);
+
+  function captureRackAppearance() {
+    for (const entry of rackMaterialStates) {
+      entry.opacity = entry.material.opacity;
+      entry.transparent = entry.material.transparent;
+      entry.depthWrite = entry.material.depthWrite;
+    }
+  }
+
+  function applyRackFade(next) {
+    const fade = next >= 1 ? 1 : next <= 0 ? 0 : next;
+    if (fade === rackFade) return;
+    rackFade = fade;
+    const fading = fade < 1;
+    for (const entry of rackMaterialStates) {
+      const material = entry.material;
+      const transparent = fading || entry.transparent;
+      if (material.transparent !== transparent) {
+        // Flipping transparent changes the shader/blending path, so recompile once here
+        // rather than every frame; already-transparent glass keeps its state untouched.
+        material.transparent = transparent;
+        material.needsUpdate = true;
+      }
+      if (fading) {
+        material.opacity = entry.opacity * fade;
+        material.depthWrite = false;
+      } else {
+        material.opacity = entry.opacity;
+        material.depthWrite = entry.depthWrite;
+      }
+    }
+    // Transparent meshes would still cast fully opaque shadows, leaving a ghost rack.
+    if (fading !== rackShadowsSuppressed) {
+      rackShadowsSuppressed = fading;
+      for (const entry of rackShadowCasters) entry.mesh.castShadow = entry.castShadow && !fading;
+    }
+  }
+
   const activeRig = new THREE.Group();
   activeRig.visible = false;
   scene.add(activeRig);
@@ -502,11 +586,31 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
     camera.updateProjectionMatrix();
   }
 
+  function updateRackFade() {
+    // Forced-visible (workbench) racks stay opaque; auto racks fade with the pickup path.
+    // Fully opaque through withdrawal (path <= pullEnd), gone by settleStart, symmetric on return.
+    let fade = 1;
+    if (rackVisibility === 'auto' && active) {
+      if (viewerHidesRack) {
+        fade = 0;
+      } else if (transition) {
+        const { pullEnd, settleStart } = flight;
+        if (path >= settleStart) fade = 0;
+        else if (path > pullEnd) {
+          const t = (path - pullEnd) / Math.max(settleStart - pullEnd, 1e-6);
+          fade = 1 - t * t * (3 - 2 * t);
+        }
+      }
+    }
+    applyRackFade(fade);
+  }
+
   function updateVisibility() {
     const selectedId = active ? active.wine.id : null;
     for (const slot of moduleSlots) slot.wrapper.visible = slot.wine.id !== selectedId;
     rackGroup.visible = rackVisibility === 'visible' || (rackVisibility === 'auto' && !viewerHidesRack);
     activeRig.visible = Boolean(active);
+    updateRackFade();
   }
 
   function buttonMapping(button) {
@@ -650,6 +754,7 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
       return;
     }
     updateTransition(now);
+    updateRackFade();
     applyActivePose();
     const completion = active.model.update(now);
     if (axes) axes.update(now);
@@ -824,6 +929,8 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
       slot.preview.update(now);
     }
     if (active) active.model.setSettings(next);
+    // Preview glass can change transparency with liquid settings; keep the restore baseline current.
+    if (rackFade === 1) captureRackAppearance();
     if (active) ensureFrame();
     else schedule();
   }
@@ -852,6 +959,8 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
     if (!slot) return;
     slot.preview.setArtwork(canvas);
     slot.preview.update(performance.now());
+    // Labels attach after construction; register only newly added materials/shadows once.
+    registerRackSubtree(slot.preview.object);
     schedule();
   }
 

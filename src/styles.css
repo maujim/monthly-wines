@@ -76,7 +76,7 @@ h1 > span { color: #9a603b; }
 .cellar-scene-home { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
 .cellar-scene-home canvas, .wine-scene-layer canvas { display: block; }
 
-.wine-overlay { position: fixed; inset: 0; z-index: 10; overflow: hidden; overscroll-behavior: contain; background: #f3efe5; transition: background .6s; }
+.wine-overlay { position: fixed; inset: 0; z-index: 10; overflow: hidden; overscroll-behavior: contain; background: #f3efe5; }
 .wine-overlay:focus { outline: none; }
 .wine-scene-layer { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
 .viewer-debug { position: fixed; z-index: 3; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); width: max-content; max-width: calc(100% - 24px); padding: 9px 11px; border: 1px solid #7d5a40; border-radius: 9px; background: #f3efe5e0; color: #4b3829; font-size: 11px; line-height: 1.5; pointer-events: none; box-shadow: 0 4px 18px #332e2524; }
@@ -102,10 +102,55 @@ h2 { font-family: 'Manrope', sans-serif; font-size: clamp(25px, 4svh, 34px); fon
 .wine-action-return:active { background: #e5ddcf; }
 .wine-action-info:not(:disabled):active { background: #514737; }
 .wine-action:disabled { opacity: .5; cursor: default; }
-.opening .wine-details, .closing .wine-details { opacity: 0; }
-.wine-details { transition: opacity .3s; }
-.wine-overlay.opening, .wine-overlay.closing { background: transparent; }
+/* Presentation-only pickup/return choreography. --pickup-duration (set by App/WineView from
+   BOTTLE_TRANSITION.openingDuration) keeps every fade on the bottle flight clock. The shared
+   scene rack stays full through pullEnd (35%), fades across travel to settleStart (88%), and
+   the warm backdrop mirrors that handoff. */
+@keyframes pickup-backdrop-in { 0%, 35% { background-color: rgba(243, 239, 229, 0); } 88%, 100% { background-color: rgba(243, 239, 229, 1); } }
+@keyframes pickup-backdrop-out { 0%, 12% { background-color: rgba(243, 239, 229, 1); } 65%, 100% { background-color: rgba(243, 239, 229, 0); } }
+@keyframes pickup-chrome-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes pickup-chrome-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pickup-details-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes pickup-details-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes pickup-details-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pickup-details-fade-out { from { opacity: 1; } to { opacity: 0; } }
+
+.wine-overlay.opening { animation: pickup-backdrop-in var(--pickup-duration) cubic-bezier(.333, 0, .667, 1) both; }
+.wine-overlay.closing { animation: pickup-backdrop-out var(--pickup-duration) cubic-bezier(.333, 0, .667, 1) both; }
+
+:root:has(.wine-overlay.opening) .cellar-header,
+:root:has(.wine-overlay.opening) .cellar-footer {
+  animation: pickup-chrome-out calc(var(--pickup-duration) * .35) cubic-bezier(.333, 0, .667, 1) both;
+}
+:root:has(.wine-overlay.open) .cellar-header,
+:root:has(.wine-overlay.open) .cellar-footer,
+:root:has(.wine-overlay.info) .cellar-header,
+:root:has(.wine-overlay.info) .cellar-footer,
+:root:has(.wine-overlay.closing) .cellar-header,
+:root:has(.wine-overlay.closing) .cellar-footer { opacity: 0; }
+:root:has(.wine-overlay.closing) .cellar-header,
+:root:has(.wine-overlay.closing) .cellar-footer {
+  animation: pickup-chrome-in calc(var(--pickup-duration) * .35) cubic-bezier(.333, 0, .667, 1) calc(var(--pickup-duration) * .65) both;
+}
+
+.wine-overlay.opening .wine-details > * {
+  animation: pickup-details-in calc(var(--pickup-duration) * .17) cubic-bezier(.22, .7, .2, 1) both;
+}
+.wine-overlay.opening .wine-details > :nth-child(1) { animation-delay: calc(var(--pickup-duration) * .67); }
+.wine-overlay.opening .wine-details > :nth-child(2) { animation-delay: calc(var(--pickup-duration) * .73); }
+.wine-overlay.opening .wine-details > :nth-child(3) { animation-delay: calc(var(--pickup-duration) * .79); }
+.wine-overlay.closing .wine-details > * {
+  animation: pickup-details-out calc(var(--pickup-duration) * .15) cubic-bezier(.4, 0, .2, 1) both;
+}
+/* Arriving pills keep full weight while the flight still holds them disabled; open enables them
+   without an opacity step. */
+.wine-overlay.opening .wine-action:disabled { opacity: 1; }
+
 .opening .bottle-shadow, .closing .bottle-shadow { opacity: 0; }
 .bottle-shadow { transition: opacity .5s; }
 @media (max-width: 350px) { .cellar-landing { --cellar-min-inset: 20px; } .wine-sheet { padding-left: 20px; padding-right: 20px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } .viewer-debug-ping.is-active { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .wine-overlay.opening .wine-details > :nth-child(n) { animation: pickup-details-fade-in calc(var(--pickup-duration) * .3) ease both; }
+  .wine-overlay.closing .wine-details > :nth-child(n) { animation: pickup-details-fade-out calc(var(--pickup-duration) * .3) ease both; }
+}

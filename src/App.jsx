@@ -6,6 +6,9 @@ import { BOTTLE_TRANSITION } from './bottle-model';
 import { collection, defaultWine } from './data';
 import { DEFAULT_WINE_PATH, winePath } from './routes';
 
+// Presentation-only fades share the bottle flight clock; the CSS reads this custom property.
+const PICKUP_TIMING = { '--pickup-duration': `${BOTTLE_TRANSITION.openingDuration}ms` };
+
 function routeFromLocation() {
   const path = location.pathname.replace(/\/+$/, '') || '/';
   if (path === '/') return { state: 'cellar' };
@@ -192,7 +195,7 @@ function WineView({ wine, origin, onClose, reducedMotion, infoAnimationStyle, sh
     focusable[next].focus();
   }
 
-  return <div ref={dialog} className={`wine-overlay ${phase}`} role="dialog" tabIndex={-1} aria-modal="true" aria-labelledby="wine-name" onKeyDown={keyDown}>
+  return <div ref={dialog} className={`wine-overlay ${phase}`} style={PICKUP_TIMING} role="dialog" tabIndex={-1} aria-modal="true" aria-labelledby="wine-name" onKeyDown={keyDown}>
     {sharedScene && <div ref={sceneLayer} className="wine-scene-layer" aria-hidden="true" />}
     <div className="wine-sheet">
       <div ref={stage} className="bottle-stage" role="group" tabIndex={canRotate ? 0 : -1} aria-busy={!canRotate} aria-label={canRotate ? 'Rotate bottle freely. Drag in any direction, use arrow keys, or press Home to reset.' : phase === 'info' ? 'Turning bottle to the back label. Rotation will be available when finished.' : 'Moving bottle. Rotation will be available when finished.'} aria-roledescription="3D model"
@@ -336,7 +339,7 @@ export default function App() {
 
   return <>
     {cellarVisible && <>
-      <main className={`cellar ${selected ? 'is-dimmed' : ''}`} data-cellar-style={cellarStyle} inert={selected}>
+      <main className={`cellar ${selected ? 'is-dimmed' : ''}`} data-cellar-style={cellarStyle} style={PICKUP_TIMING} inert={selected}>
         <section className="cellar-landing" aria-label={collection.title}>
           <header className="cellar-header">
             <div className="brand-mark" aria-hidden="true">
@@ -360,7 +363,7 @@ export default function App() {
           </div>
         </section>
       </main>
-      <footer className="cellar-footer" inert={selected}>
+      <footer className="cellar-footer" style={PICKUP_TIMING} inert={selected}>
         <div className="cellar-footer-sections">
           <section className="footer-section">
             <h2 className="footer-heading"><a href={DEFAULT_WINE_PATH} onClick={openWorkbench}>Bottle workbench</a></h2>
