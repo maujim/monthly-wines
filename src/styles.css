@@ -31,6 +31,7 @@ h1 > span { color: #9a603b; }
 .shader-source { position: absolute; width: 200px; height: 234px; opacity: 0; pointer-events: none; }
 
 .wine-overlay { position: fixed; inset: 0; z-index: 10; overflow: hidden; overscroll-behavior: contain; background: #f3efe5; transition: background .6s; }
+.wine-overlay:focus { outline: none; }
 .wine-sheet { position: relative; max-width: 430px; height: 100%; height: 100dvh; display: grid; grid-template-rows: minmax(0, 1fr) auto; margin: 0 auto; padding: max(8px, env(safe-area-inset-top)) 27px max(24px, env(safe-area-inset-bottom)); }
 .bottle-stage { position: relative; min-height: 0; perspective: 1100px; touch-action: none; cursor: grab; user-select: none; }
 .bottle-stage[data-dragging] { cursor: grabbing; }
