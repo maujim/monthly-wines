@@ -95,7 +95,6 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
         <h2 id="wine-name">{wine.name}</h2>
         <p className="wine-description">{wine.description}</p>
         <dl><div><dt>Style</dt><dd>{wine.style}</dd></div>{wine.region && <div><dt>Region</dt><dd>{wine.region}</dd></div>}{wine.vintage && <div><dt>Vintage</dt><dd>{wine.vintage}</dd></div>}</dl>
-        <p className="closing-note">A bottle is better with a story.<br />And someone to share it with.</p>
       </section>
     </div>
   </div>;

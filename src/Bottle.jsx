@@ -36,16 +36,19 @@ function WrappedLabel({ wine, reducedMotion }) {
       <div className="label-strip" key={`${back}-${i}`} style={{ transform: `rotateY(${(back ? 180 : 0) + (i - 8.5) * 5.625}deg) translateZ(55.4px)` }}>
         <div className={`label ${back ? 'label-back' : 'label-front'}`} style={{ left: `${-i * 5.55}px` }}>
           {back ? <>
-            <span className="label-eyebrow">{wine.name}</span>
+            <p className="back-description">{wine.description}</p>
             <span className="back-flower">✳</span>
-            <p>{wine.tastingNote}</p>
-            <span className="label-bottom">GOOD WINE. GOOD COMPANY.</span>
+            <p className="back-tasting">{wine.tastingNote}</p>
+            <span className="back-flower">✳</span>
+            <dl className="back-facts">
+              <div><dt>Style</dt><dd>{wine.style}</dd></div>
+              {wine.region && <div><dt>Region</dt><dd>{wine.region}</dd></div>}
+              {wine.vintage && <div><dt>Vintage</dt><dd>{wine.vintage}</dd></div>}
+            </dl>
           </> : <>
             <div className="label-art" style={{ backgroundColor: wine.label.colors[0] }} />
-            <span className="label-eyebrow">A LITTLE DISCOVERY</span>
-            <strong>{wine.name}</strong>
-            <span className="label-style">{wine.style}</span>
-            <span className="label-bottom">{wine.vintage || 'CELLAR SELECTION'} · 750 ML</span>
+            <strong className="label-title">{wine.name}</strong>
+            <span className="label-bottom">750 ml</span>
           </>}
         </div>
       </div>
