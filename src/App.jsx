@@ -38,9 +38,10 @@ function WineView({ wine, origin, onClose, reducedMotion, infoAnimationStyle }) 
   const infoButton = useRef(null);
   const activePointer = useRef(null);
   const model = useRef(null);
-  // cellar -> opening -> open <-> info; open/info -> closing -> cellar. Only open permits rotation.
+  // cellar -> opening -> open; open --aligned--> open, open --different--> info --finish--> open.
+  // open/info -> closing -> cellar. Only open permits rotation, including the guarded aligned no-op.
   const [phase, setPhase] = useState(origin ? 'opening' : 'open');
-  const [lastRevealMs, setLastRevealMs] = useState(null);
+  const [infoResult, setInfoResult] = useState(null);
   const [pickupElapsedMs, setPickupElapsedMs] = useState(0);
   const canRotate = phase === 'open';
   const canReturn = canRotate || phase === 'info';
@@ -129,11 +130,12 @@ function WineView({ wine, origin, onClose, reducedMotion, infoAnimationStyle }) 
   function showInfo() {
     if (!canRotate) return;
     endDrag();
-    setPhase('info');
-    model.current.showBack(infoAnimationStyle, elapsedMs => {
-      setLastRevealMs(elapsedMs);
+    const result = model.current.showBack(infoAnimationStyle, elapsedMs => {
+      setInfoResult({ state: 'completed', elapsedMs });
       setPhase('open');
     });
+    if (result === 'started') setPhase('info');
+    else if (result === 'already-positioned') setInfoResult({ state: 'already-positioned' });
   }
 
   function keyDown(event) {
@@ -197,7 +199,7 @@ function WineView({ wine, origin, onClose, reducedMotion, infoAnimationStyle }) 
           <button ref={returnButton} className="wine-action wine-action-return" disabled={!canReturn} onClick={close}>Return to cellar</button>
           <button ref={infoButton} className="wine-action wine-action-info" disabled={!canRotate} onClick={showInfo}>
             <span>More info</span>
-            {(phase === 'info' || lastRevealMs !== null) && <span className="wine-action-timing">{phase === 'info' ? 'Animating…' : `${(lastRevealMs / 1000).toFixed(2)} s`}</span>}
+            {(phase === 'info' || infoResult !== null) && <span className="wine-action-timing">{phase === 'info' ? 'Animating…' : infoResult.state === 'already-positioned' ? 'Already in position' : `${(infoResult.elapsedMs / 1000).toFixed(2)} s`}</span>}
           </button>
         </div>
       </section>

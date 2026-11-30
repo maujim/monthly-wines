@@ -5,6 +5,7 @@ export const BOTTLE_FRAME = { width: 440, height: 520, aboveBase: 430 };
 export const BOTTLE_TRANSITION = { openingDuration: 1800, pullEnd: 0.35, settleStart: 0.88 };
 
 const BACK_REVEAL_ANGULAR_SPEED = Math.PI;
+const BACK_REVEAL_ANGULAR_TOLERANCE = 1e-6;
 
 function wrapText(context, text, x, y, width, lineHeight) {
   let line = '';
@@ -296,10 +297,12 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion,
       applyRotation(deltaRotation);
     },
     showBack(style, onComplete) {
-      if (!canRotate()) return;
+      if (!canRotate()) return 'blocked';
+      revealStartRotation.copy(lean.quaternion).multiply(turntable.quaternion);
+      const angularError = revealStartRotation.angleTo(backRotation);
+      if (angularError <= BACK_REVEAL_ANGULAR_TOLERANCE) return 'already-positioned';
       dragBounds = null;
       // Both groups share a pivot, so rebasing preserves the visible pose.
-      revealStartRotation.copy(lean.quaternion).multiply(turntable.quaternion);
       turntable.quaternion.copy(revealStartRotation);
       restingLean = 0;
       lean.rotation.z = 0;
@@ -322,9 +325,10 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion,
       backReveal = {
         style,
         startedAt: performance.now(),
-        duration: style === 'axis-steps' ? 600 : revealStartRotation.angleTo(backRotation) / BACK_REVEAL_ANGULAR_SPEED * 1000,
+        duration: style === 'axis-steps' ? 600 : angularError / BACK_REVEAL_ANGULAR_SPEED * 1000,
         onComplete,
       };
+      return 'started';
     },
     resetRotation() {
       dragBounds = null;
