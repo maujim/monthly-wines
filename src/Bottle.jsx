@@ -33,8 +33,8 @@ function WrappedLabel({ wine, reducedMotion }) {
       <MeshGradient {...wine.label} speed={reducedMotion ? 0 : 0.12} webGlContextAttributes={shaderContext} minPixelRatio={1} maxPixelCount={48000} style={{ width: 200, height: 234 }} />
     </div>
     {[false, true].map(back => labelSlices.map(i =>
-      <div className="label-strip" key={`${back}-${i}`} style={{ transform: `rotateY(${(back ? 180 : 0) + (i - 8.5) * 5.625}deg) translateZ(55.4px)` }}>
-        <div className={`label ${back ? 'label-back' : 'label-front'}`} style={{ left: `${-i * 5.55}px` }}>
+      <div className="label-strip" key={`${back}-${i}`} style={{ '--bleed-left': i === 0 ? '0px' : '.65px', '--bleed-right': i === labelSlices.length - 1 ? '0px' : '.65px', transform: `rotateY(${(back ? 180 : 0) + (i - 8.5) * 5.625}deg) translateZ(55.4px)` }}>
+        <div className={`label ${back ? 'label-back' : 'label-front'}`} style={{ left: `calc(var(--bleed-left) - ${i * 5.55}px)` }}>
           {back ? <>
             <p className="back-description">{wine.description}</p>
             <span className="back-flower">✳</span>

@@ -39,7 +39,8 @@ h1 > span { color: #9a603b; }
 .bottle-top { position: absolute; width: 38px; height: 38px; left: -19px; top: -399px; border-radius: 50%; transform: rotateX(90deg); background: #4d4833; backface-visibility: hidden; }
 .label-wrap { position: absolute; width: 0; height: 0; transform-style: preserve-3d; }
 .shader-source { position: absolute; width: 200px; height: 234px; opacity: 0; pointer-events: none; }
-.label-strip { position: absolute; left: -2.775px; top: -208px; width: 5.65px; height: 168px; overflow: hidden; backface-visibility: hidden; background: #f7eed7; }
+/* Bleed both edges over adjacent strips to cover compositor antialiasing gaps. */
+.label-strip { position: absolute; left: calc(-2.775px - var(--bleed-left)); top: -208px; width: calc(5.55px + var(--bleed-left) + var(--bleed-right)); height: 168px; overflow: hidden; backface-visibility: hidden; background: #f7eed7; }
 .label { position: absolute; width: 99.9px; height: 168px; top: 0; background: #f7eed7; overflow: hidden; text-align: center; color: #302c26; }
 .label-art { position: absolute; inset: 0 0 51px; background-image: var(--label-art); background-size: 100% 100%; }
 .label-bottom { position: absolute; bottom: 11px; left: 0; right: 0; font-size: 5px; letter-spacing: .8px; }
@@ -55,8 +56,7 @@ h1 > span { color: #9a603b; }
 
 .wine-overlay { position: fixed; inset: 0; z-index: 10; overflow-y: auto; overscroll-behavior: contain; background: #25251b75; transition: background .6s; }
 .wine-sheet { position: relative; max-width: 430px; min-height: 100%; margin: 0 auto; padding: 0 27px 36px; background: #f3efe5ed; transition: background .7s; }
-.wine-toolbar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; height: 74px; background: #f3efe5f5; }
-.wine-toolbar > span { font-size: 8px; letter-spacing: 1.8px; color: #8e806c; }
+.wine-toolbar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: flex-end; height: 74px; background: #f3efe5f5; }
 .close-button { border: 1px solid #cfc6b7; border-radius: 25px; background: #f7f3ea; padding: 9px 15px; font-size: 12px; cursor: pointer; }
 .close-button span { margin-left: 13px; font-size: 17px; }
 .bottle-stage { position: relative; height: 413px; perspective: 1100px; touch-action: pan-y; cursor: grab; user-select: none; }
