@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-const WIDTH = 240;
+const WIDTH = 440;
 const HEIGHT = 520;
 
 function wrapText(context, text, x, y, width, lineHeight) {
@@ -85,7 +85,7 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion 
   host.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  const camera = new THREE.OrthographicCamera(-120, 120, 430, -90, 1, 2000);
+  const camera = new THREE.OrthographicCamera(-220, 220, 430, -90, 1, 2000);
   camera.position.z = 800;
   const environment = new RoomEnvironment();
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -103,14 +103,16 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion 
   const lean = new THREE.Group();
   lean.position.y = 190;
   const turntable = new THREE.Group();
-  turntable.position.y = -190;
+  const model = new THREE.Group();
+  model.position.y = -190;
+  turntable.add(model);
   lean.add(turntable);
   bottle.add(lean);
   scene.add(bottle);
   const geometries = [];
   const materials = [];
   const textures = [];
-  function mesh(geometry, material, parent = turntable) {
+  function mesh(geometry, material, parent = model) {
     geometries.push(geometry);
     materials.push(material);
     const object = new THREE.Mesh(geometry, material);
@@ -124,6 +126,22 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion 
   const geometry = new THREE.LatheGeometry(curve.getPoints(180).map(p => new THREE.Vector2(Math.max(0, p.x), p.y)), 128);
   geometry.computeVertexNormals();
   mesh(geometry, new THREE.MeshPhysicalMaterial({ color: '#30391e', roughness: 0.3, metalness: 0, transmission: 0.12, thickness: 5, ior: 1.5, clearcoat: 0.3, clearcoatRoughness: 0.25, envMapIntensity: 0.5, attenuationColor: new THREE.Color('#263015'), attenuationDistance: 40 }));
+  // Molded heel knurling: one instanced draw call for the small glass ribs.
+  const ribGeometry = new THREE.SphereGeometry(1, 8, 6);
+  const ribMaterial = new THREE.MeshStandardMaterial({ color: '#394225', roughness: 0.35, metalness: 0 });
+  geometries.push(ribGeometry);
+  materials.push(ribMaterial);
+  const ribs = new THREE.InstancedMesh(ribGeometry, ribMaterial, 96);
+  const ribPose = new THREE.Object3D();
+  for (let i = 0; i < 96; i++) {
+    const angle = i / 96 * Math.PI * 2;
+    ribPose.position.set(Math.sin(angle) * 53.8, 6.5, Math.cos(angle) * 53.8);
+    ribPose.rotation.y = angle;
+    ribPose.scale.set(0.7, 3.2, 1.1);
+    ribPose.updateMatrix();
+    ribs.setMatrixAt(i, ribPose.matrix);
+  }
+  model.add(ribs);
   const liquid = mesh(new THREE.CylinderGeometry(52, 52, 213, 96), new THREE.MeshPhysicalMaterial({ color: '#252b13', roughness: 0.24, metalness: 0, clearcoat: 0.5 }));
   liquid.position.y = 114;
   const foil = mesh(new THREE.CylinderGeometry(19.4, 19.4, 44, 96), new THREE.MeshStandardMaterial({ color: '#3d3c2c', roughness: 0.48, metalness: 0.25 }));
@@ -157,11 +175,31 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion 
 
   let frame;
   let disposed = false;
-  let angle = 0;
   let currentMotion = motion;
   let start = performance.now();
   let lastArt = -Infinity;
   let captured = false;
+  const previousPointer = new THREE.Vector3();
+  const nextPointer = new THREE.Vector3();
+  const deltaRotation = new THREE.Quaternion();
+  const localDelta = new THREE.Quaternion();
+  const leanInverse = new THREE.Quaternion();
+  const vertical = new THREE.Vector3();
+  const stage = host.closest('.bottle-stage');
+  let dragBounds = null;
+  function spherePoint(x, y, bounds, target) {
+    const radius = Math.min(bounds.width, bounds.height) * 0.45;
+    target.set((x - bounds.left - bounds.width / 2) / radius, -(y - bounds.top - bounds.height / 2) / radius, 0);
+    const lengthSquared = target.lengthSq();
+    if (lengthSquared > 1) target.normalize();
+    else target.z = Math.sqrt(1 - lengthSquared);
+  }
+  function applyRotation(delta) {
+    // Convert screen-space movement into the fixed lean's local coordinates.
+    leanInverse.copy(lean.quaternion).invert();
+    localDelta.copy(leanInverse).multiply(delta).multiply(lean.quaternion);
+    turntable.quaternion.premultiply(localDelta).normalize();
+  }
   const draw = now => {
     if (disposed) return;
     const progress = reducedMotion ? 1 : Math.min(1, (now - start) / 1300);
@@ -176,9 +214,16 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion 
     }
     bottle.rotation.x = -tilt * Math.PI / 2;
     // A fixed center-pivoted lean, not an automatic spin; straighten for the recess.
-    lean.rotation.z = THREE.MathUtils.degToRad(-10) * (1 - tilt);
+    lean.rotation.z = THREE.MathUtils.degToRad(10) * (1 - tilt);
     lean.position.y = 190 + 8 * (1 - tilt);
-    turntable.rotation.y = THREE.MathUtils.degToRad(angle);
+    if (stage && currentMotion === 'open') {
+      // Keep a sideways or upside-down bottle inside the same viewport.
+      vertical.set(0, 1, 0).applyQuaternion(turntable.quaternion).applyQuaternion(lean.quaternion);
+      const width = 110 * Math.sqrt(Math.max(0, 1 - vertical.x ** 2)) + 380 * Math.abs(vertical.x);
+      const height = 110 * Math.sqrt(Math.max(0, 1 - vertical.y ** 2)) + 380 * Math.abs(vertical.y);
+      const scale = Number(host.closest('.bottle-carrier').style.getPropertyValue('--view-scale')) || 1;
+      turntable.scale.setScalar(Math.min(1, (stage.clientWidth - 20) / scale / width, (stage.clientHeight - 24) / scale / height));
+    } else turntable.scale.setScalar(1);
     const art = host.parentElement.querySelector('.shader-source canvas');
     if (front && art && art.width && (!reducedMotion || !captured) && now - lastArt >= 100) {
       paintFront(front, wine, art);
@@ -198,7 +243,26 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion 
   draw(performance.now());
 
   return {
-    setRotation(value) { angle = value; },
+    beginRotation(x, y, bounds) {
+      dragBounds = bounds;
+      spherePoint(x, y, bounds, previousPointer);
+    },
+    rotateTo(x, y) {
+      if (!dragBounds) return;
+      spherePoint(x, y, dragBounds, nextPointer);
+      deltaRotation.setFromUnitVectors(previousPointer, nextPointer);
+      applyRotation(deltaRotation);
+      previousPointer.copy(nextPointer);
+    },
+    endRotation() { dragBounds = null; },
+    rotateBy(x, y) {
+      const distance = Math.hypot(x, y);
+      if (!distance) return;
+      nextPointer.set(y, x, 0).normalize();
+      deltaRotation.setFromAxisAngle(nextPointer, distance * 0.01);
+      applyRotation(deltaRotation);
+    },
+    resetRotation() { dragBounds = null; turntable.quaternion.identity(); },
     setMotion(value) { if (value !== currentMotion) { currentMotion = value; start = performance.now(); } },
     dispose() {
       disposed = true;
@@ -207,6 +271,7 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion 
       materials.forEach(item => item.dispose());
       textures.forEach(item => item.dispose());
       environmentMap.dispose();
+      ribs.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
       renderer.domElement.remove();

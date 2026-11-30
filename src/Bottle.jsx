@@ -1,10 +1,10 @@
-import React, { useLayoutEffect, useRef } from 'react';
+import React, { useImperativeHandle, useLayoutEffect, useRef } from 'react';
 import { MeshGradient } from '@paper-design/shaders-react';
 import { createBottleScene } from './bottle-scene';
 
 const shaderContext = { preserveDrawingBuffer: true };
 
-export default function Bottle({ wine, revealed = false, reducedMotion = false, rotation = 0, motion = 'parked' }) {
+export default function Bottle({ wine, revealed = false, reducedMotion = false, motion = 'parked', ref }) {
   const host = useRef(null);
   const scene = useRef(null);
 
@@ -13,7 +13,7 @@ export default function Bottle({ wine, revealed = false, reducedMotion = false, 
     return () => { scene.current.dispose(); scene.current = null; };
   }, [wine, revealed, reducedMotion]);
 
-  useLayoutEffect(() => { scene.current.setRotation(rotation); }, [rotation, wine, revealed, reducedMotion]);
+  useImperativeHandle(ref, () => scene.current, [wine, revealed, reducedMotion]);
   useLayoutEffect(() => { scene.current.setMotion(motion); }, [motion, wine, revealed, reducedMotion]);
 
   return <div className="bottle" aria-hidden="true">

@@ -4,8 +4,8 @@
 * { box-sizing: border-box; }
 body { margin: 0; }
 button { font: inherit; color: inherit; }
-button, [role=slider] { -webkit-tap-highlight-color: transparent; }
-button:focus-visible, [role=slider]:focus-visible { outline: 2px solid #9a603b; outline-offset: 6px; }
+button, .bottle-stage { -webkit-tap-highlight-color: transparent; }
+button:focus-visible, .bottle-stage:focus-visible { outline: 2px solid #9a603b; outline-offset: 6px; }
 .cellar { max-width: 430px; margin: 0 auto; transition: filter .5s, opacity .5s; }
 .cellar-landing { height: 100vh; height: 100dvh; display: flex; flex-direction: column; padding: clamp(12px, 5svh, 51px) 27px max(20px, env(safe-area-inset-bottom)); }
 .cellar.is-dimmed { filter: brightness(.51); }
@@ -17,36 +17,34 @@ h1 > span { color: #9a603b; }
 .event-name { font-size: 15px; }
 .rack { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); flex: 1; min-height: 0; gap: clamp(8px, 2.8svh, 24px) 20px; margin-top: clamp(14px, 4svh, 34px); }
 .slot { position: relative; min-height: 0; padding: 0; border: 0; background: transparent; cursor: pointer; overflow: hidden; }
-.recess { position: absolute; inset: 0; border-radius: 85px 85px 13px 13px; background: radial-gradient(ellipse at 50% 37%, #292a1e 0, #3d3d2b 22%, #66634d 48%, #99907a 77%, #c6bba5 100%); box-shadow: inset 0 5px 10px #302b2455, inset 3px 0 4px #655b4260, 0 2px 0 #fff9, 0 -1px 0 #bdb29f; }
+.recess { position: absolute; left: 50%; top: 50%; width: min(100%, 128px); height: min(100%, 148px); transform: translate(-50%, -50%); border-radius: 85px 85px 13px 13px; background: radial-gradient(ellipse at 50% 37%, #292a1e 0, #3d3d2b 22%, #66634d 48%, #99907a 77%, #c6bba5 100%); box-shadow: inset 0 5px 10px #302b2455, inset 3px 0 4px #655b4260, 0 2px 0 #fff9, 0 -1px 0 #bdb29f; }
 .recess::after { content: ''; position: absolute; bottom: 0; left: 5px; right: 5px; height: 28px; border-radius: 50%; background: radial-gradient(ellipse, #171b13aa, transparent 68%); }
 .resting-bottle { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform: scale(var(--slot-scale, .78)); }
 .is-empty .resting-bottle { visibility: hidden; }
 .cellar-footer { height: clamp(140px, 24vw, 370px); display: flex; justify-content: center; align-items: flex-end; overflow: hidden; }
-.footer-wordmark { flex: none; margin: 0; transform: translateY(.23em); font-family: 'Manrope', sans-serif; font-size: clamp(52px, 18.5vw, 340px); line-height: .8; font-weight: 500; letter-spacing: -.08em; white-space: nowrap; color: #a69b88; opacity: .55; -webkit-mask-image: linear-gradient(#000 0%, #0009 58%, transparent 100%); mask-image: linear-gradient(#000 0%, #0009 58%, transparent 100%); }
+.footer-wordmark { flex: none; margin: 0; transform: translateY(.23em); font-family: 'Manrope', sans-serif; font-size: min(16vw, 340px); line-height: .8; font-weight: 500; letter-spacing: -.08em; white-space: nowrap; color: #a69b88; opacity: .55; -webkit-mask-image: linear-gradient(#000 0%, #0009 58%, transparent 100%); mask-image: linear-gradient(#000 0%, #0009 58%, transparent 100%); }
 
 /* The canvas is anchored at the bottle base, shared by recess and reveal views. */
 .bottle { position: absolute; width: 0; height: 0; pointer-events: none; }
-.bottle-canvas { position: absolute; left: -120px; top: -430px; width: 240px; height: 520px; }
-.bottle-canvas canvas { display: block; width: 240px; height: 520px; }
+.bottle-canvas { position: absolute; left: -220px; top: -430px; width: 440px; height: 520px; }
+.bottle-canvas canvas { display: block; width: 440px; height: 520px; }
 .shader-source { position: absolute; width: 200px; height: 234px; opacity: 0; pointer-events: none; }
 
 .wine-overlay { position: fixed; inset: 0; z-index: 10; overflow-y: auto; overscroll-behavior: contain; background: #25251b75; transition: background .6s; }
-.wine-sheet { position: relative; max-width: 430px; height: 100%; height: 100dvh; display: grid; grid-template-rows: 44px minmax(0, 1fr) 28px auto; margin: 0 auto; padding: max(8px, env(safe-area-inset-top)) 27px max(24px, env(safe-area-inset-bottom)); background: #f3efe5ed; transition: background .7s; }
+.wine-sheet { position: relative; max-width: 430px; height: 100%; height: 100dvh; display: grid; grid-template-rows: 44px minmax(0, 1fr) auto; margin: 0 auto; padding: max(8px, env(safe-area-inset-top)) 27px max(24px, env(safe-area-inset-bottom)); background: #f3efe5ed; transition: background .7s; }
 .wine-toolbar { position: relative; z-index: 2; display: flex; align-items: center; justify-content: flex-end; }
 .close-button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; color: #817769; cursor: pointer; }
 .close-button span { font-size: 23px; line-height: 1; font-weight: 400; }
-.bottle-stage { position: relative; min-height: 0; perspective: 1100px; touch-action: pan-y; cursor: grab; user-select: none; }
+.bottle-stage { position: relative; min-height: 0; perspective: 1100px; touch-action: none; cursor: grab; user-select: none; }
 .open .bottle-stage { overflow: clip; }
 .bottle-stage:active { cursor: grabbing; }
 .bottle-carrier { position: absolute; left: 50%; top: calc(100% - 16px); width: 0; height: 0; transform-style: preserve-3d; transform: scale(var(--view-scale, 1)); }
 .bottle-shadow { position: absolute; bottom: -3px; left: calc(50% - 65px); width: 130px; height: 16px; border-radius: 50%; background: radial-gradient(ellipse, #34332530, transparent 68%); filter: blur(8px); }
-.rotate-hint { text-align: center; color: #9a8c78; font-size: 10px; letter-spacing: .4px; margin: 0; align-self: center; }
-.rotate-hint span { font-size: 19px; vertical-align: -1px; margin-right: 5px; }
 .wine-details { padding-top: 12px; text-align: center; }
 h2 { font-family: 'Manrope', sans-serif; font-size: clamp(25px, 4svh, 34px); font-weight: 500; line-height: 1.2; letter-spacing: -1.5px; margin: 0 0 10px; }
 .wine-meta { margin: 0; color: #8e806c; font-size: 12px; line-height: 1.8; }
-.opening .wine-details, .opening .rotate-hint, .closing .wine-details, .closing .rotate-hint { opacity: 0; }
-.wine-details, .rotate-hint { transition: opacity .3s; }
+.opening .wine-details, .closing .wine-details { opacity: 0; }
+.wine-details { transition: opacity .3s; }
 .wine-overlay.opening, .wine-overlay.closing { background: transparent; }
 .opening .wine-sheet, .closing .wine-sheet { background: transparent; }
 .opening .wine-toolbar, .closing .wine-toolbar, .opening .bottle-shadow, .closing .bottle-shadow { opacity: 0; }

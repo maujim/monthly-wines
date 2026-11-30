@@ -20,7 +20,7 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
   const drag = useRef(null);
   const busy = useRef(true);
   const viewScale = useRef(1);
-  const [rotation, setRotation] = useState(0);
+  const model = useRef(null);
   const [phase, setPhase] = useState('opening');
 
   function journey(returning) {
@@ -61,7 +61,7 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
     if (busy.current) return;
     busy.current = true;
     setPhase('closing');
-    setRotation(0);
+    model.current.resetRotation();
     panel.current.scrollTop = 0;
     // Commit the forward-facing reset before moving neck-first into the recess.
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -78,7 +78,7 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
       return;
     }
     if (event.key !== 'Tab') return;
-    const controls = [closeButton.current, panel.current.querySelector('[role="slider"]')];
+    const controls = [closeButton.current, panel.current.querySelector('.bottle-stage')];
     const index = controls.indexOf(document.activeElement);
     event.preventDefault();
     controls[(index + (event.shiftKey ? -1 : 1) + controls.length) % controls.length].focus();
@@ -87,25 +87,26 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
   return <div className={`wine-overlay ${phase}`} ref={panel} role="dialog" aria-modal="true" aria-labelledby="wine-name" onKeyDown={keyDown}>
     <div className="wine-sheet">
       <div className="wine-toolbar"><button ref={closeButton} className="close-button" aria-label="Close" onClick={close}><span aria-hidden="true">×</span></button></div>
-      <div className="bottle-stage" role="slider" tabIndex={0} aria-label="Rotate bottle" aria-valuemin={0} aria-valuemax={360} aria-valuenow={Math.round((rotation % 360 + 360) % 360)} aria-valuetext={`${Math.round((rotation % 360 + 360) % 360)} degrees. Use left and right arrow keys to turn.`}
+      <div className="bottle-stage" role="group" tabIndex={0} aria-label="Rotate bottle freely. Drag in any direction, use arrow keys, or press Home to reset." aria-roledescription="3D model"
         onKeyDown={event => {
           if (busy.current) return;
-          if (['ArrowLeft', 'ArrowRight', 'Home'].includes(event.key)) {
+          if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home'].includes(event.key)) {
             event.preventDefault();
-            setRotation(value => event.key === 'Home' ? 0 : value + (event.key === 'ArrowRight' ? 15 : -15));
+            if (event.key === 'Home') model.current.resetRotation();
+            else model.current.rotateBy(event.key === 'ArrowRight' ? 20 : event.key === 'ArrowLeft' ? -20 : 0, event.key === 'ArrowDown' ? 20 : event.key === 'ArrowUp' ? -20 : 0);
           }
         }}
         onPointerDown={event => {
-          if (busy.current || (event.pointerType === 'mouse' && event.button !== 0)) return;
-          drag.current = { x: event.clientX, rotation };
+          if (busy.current || !event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0)) return;
+          drag.current = event.pointerId;
+          model.current.beginRotation(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect());
           event.currentTarget.setPointerCapture(event.pointerId);
         }}
-        onPointerMove={event => { if (drag.current) setRotation(drag.current.rotation + (event.clientX - drag.current.x) * 1.2); }}
-        onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
+        onPointerMove={event => { if (drag.current === event.pointerId) model.current.rotateTo(event.clientX, event.clientY); }}
+        onPointerUp={() => { drag.current = null; model.current.endRotation(); }} onPointerCancel={() => { drag.current = null; model.current.endRotation(); }}>
         <div className="bottle-shadow" />
-        <div ref={carrier} className="bottle-carrier"><Bottle wine={wine} revealed reducedMotion={reducedMotion} rotation={rotation} motion={phase} /></div>
+        <div ref={carrier} className="bottle-carrier"><Bottle ref={model} wine={wine} revealed reducedMotion={reducedMotion} motion={phase} /></div>
       </div>
-      <p className="rotate-hint"><span aria-hidden="true">↔</span> Drag to rotate</p>
       <section className="wine-details">
         <h2 id="wine-name">{wine.name}</h2>
         <p className="wine-meta">{[wine.color, wine.region, wine.vintage].filter(Boolean).join(' · ')}</p>
