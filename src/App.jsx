@@ -27,12 +27,12 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
     const dx = origin.x - rect.x;
     const dy = origin.y - rect.y;
     const parked = `translate3d(${dx}px, ${dy}px, 0) scale(.78) rotateX(90deg)`;
-    const pulled = `translate3d(${dx}px, ${dy - 18}px, 100px) scale(1.02) rotateX(90deg)`;
+    const pulled = `translate3d(${dx}px, ${dy - 26}px, 100px) scale(1.12) rotateX(90deg)`;
     const upright = 'translate3d(0, 0, 0) scale(1) rotateX(0deg)';
     const frames = returning
-      ? [{ transform: upright }, { transform: pulled, offset: .72 }, { transform: parked }]
-      : [{ transform: parked }, { transform: pulled, offset: .28 }, { transform: upright }];
-    return carrier.current.animate(frames, { duration: reducedMotion ? 1 : 1050, easing: 'cubic-bezier(.22,.7,.2,1)', fill: 'both' });
+      ? [{ transform: upright }, { transform: pulled, offset: .7 }, { transform: parked }]
+      : [{ transform: parked }, { transform: pulled, offset: .35 }, { transform: upright }];
+    return carrier.current.animate(frames, { duration: reducedMotion ? 1 : 1300, easing: 'cubic-bezier(.22,.7,.2,1)', fill: 'both' });
   }
 
   useLayoutEffect(() => {
