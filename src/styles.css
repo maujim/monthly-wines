@@ -21,8 +21,8 @@ h1 > span { color: #9a603b; }
 .recess::after { content: ''; position: absolute; bottom: 0; left: 5px; right: 5px; height: 28px; border-radius: 50%; background: radial-gradient(ellipse, #171b13aa, transparent 68%); }
 .resting-bottle { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform: scale(var(--slot-scale, .78)); }
 .is-empty .resting-bottle { visibility: hidden; }
-.cellar-footer { height: 250px; display: flex; justify-content: center; align-items: flex-end; overflow: hidden; }
-.footer-wordmark { flex: none; margin: 0; transform: translateY(23px); font-family: 'Manrope', sans-serif; font-size: clamp(112px, 32vw, 142px); line-height: .85; font-weight: 500; letter-spacing: -.08em; text-align: center; color: #a69b88; opacity: .55; -webkit-mask-image: linear-gradient(#000 0%, #0009 58%, transparent 100%); mask-image: linear-gradient(#000 0%, #0009 58%, transparent 100%); }
+.cellar-footer { height: clamp(140px, 24vw, 370px); display: flex; justify-content: center; align-items: flex-end; overflow: hidden; }
+.footer-wordmark { flex: none; margin: 0; transform: translateY(.23em); font-family: 'Manrope', sans-serif; font-size: clamp(52px, 18.5vw, 340px); line-height: .8; font-weight: 500; letter-spacing: -.08em; white-space: nowrap; color: #a69b88; opacity: .55; -webkit-mask-image: linear-gradient(#000 0%, #0009 58%, transparent 100%); mask-image: linear-gradient(#000 0%, #0009 58%, transparent 100%); }
 
 /* The canvas is anchored at the bottle base, shared by recess and reveal views. */
 .bottle { position: absolute; width: 0; height: 0; pointer-events: none; }

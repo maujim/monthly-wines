@@ -176,8 +176,8 @@ export default function App() {
         </button>)}
       </div>
       </section>
-      <footer className="cellar-footer"><p className="footer-wordmark">monthly<br />wines</p></footer>
     </main>
+    <footer className="cellar-footer"><p className="footer-wordmark">monthly wines</p></footer>
     {selected && <WineView key={view.wine.id} wine={view.wine} origin={view.origin} onClose={close} reducedMotion={reducedMotion} />}
   </>;
 }
