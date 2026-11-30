@@ -4,7 +4,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 export const BOTTLE_FRAME = { width: 440, height: 520, aboveBase: 430 };
 export const BOTTLE_TRANSITION = { openingDuration: 1800, returnDuration: 1300, pullEnd: 0.35, settleStart: 0.88, returnStart: 0.7 };
 
-const BACK_REVEAL_DURATION = 2400;
+const BACK_REVEAL_ANGULAR_SPEED = Math.PI;
 
 function wrapText(context, text, x, y, width, lineHeight) {
   let line = '';
@@ -181,7 +181,6 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion,
   const verticalAxis = new THREE.Vector3(0, 1, 0);
   const backRotation = new THREE.Quaternion().setFromAxisAngle(verticalAxis, Math.PI);
   const revealStartRotation = new THREE.Quaternion();
-  const revealSpin = new THREE.Quaternion();
   const defaultLean = THREE.MathUtils.degToRad(10);
   let restingLean = defaultLean;
   let backReveal = null;
@@ -211,16 +210,9 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion,
   const draw = now => {
     let completed = null;
     if (backReveal) {
-      const revealProgress = Math.min(1, (now - backReveal.startedAt) / BACK_REVEAL_DURATION);
+      const revealProgress = backReveal.duration === 0 ? 1 : Math.min(1, (now - backReveal.startedAt) / backReveal.duration);
       if (revealProgress === 1) completed = finishBackReveal();
-      else {
-        const eased = revealProgress * revealProgress * (3 - 2 * revealProgress);
-        // Correct any dragged tilt while adding three complete Y-axis turns.
-        turntable.quaternion.copy(revealStartRotation).slerp(backRotation, eased);
-        revealSpin.setFromAxisAngle(verticalAxis, Math.PI * 6 * eased);
-        turntable.quaternion.premultiply(revealSpin);
-        restingLean = backReveal.lean * (1 - eased);
-      }
+      else turntable.quaternion.copy(revealStartRotation).slerp(backRotation, revealProgress);
     }
     const opening = currentMotion === 'opening';
     const duration = opening ? BOTTLE_TRANSITION.openingDuration : BOTTLE_TRANSITION.returnDuration;
@@ -290,8 +282,16 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion,
     showBack(onComplete) {
       if (!canRotate()) return;
       dragBounds = null;
-      backReveal = { startedAt: performance.now(), lean: restingLean, onComplete };
-      revealStartRotation.copy(turntable.quaternion);
+      // Both groups share a pivot, so rebasing preserves the visible pose.
+      revealStartRotation.copy(lean.quaternion).multiply(turntable.quaternion);
+      turntable.quaternion.copy(revealStartRotation);
+      restingLean = 0;
+      lean.rotation.z = 0;
+      backReveal = {
+        startedAt: performance.now(),
+        duration: revealStartRotation.angleTo(backRotation) / BACK_REVEAL_ANGULAR_SPEED * 1000,
+        onComplete,
+      };
     },
     resetRotation() {
       dragBounds = null;
