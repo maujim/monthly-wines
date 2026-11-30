@@ -1,0 +1,74 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;450;500;600&family=Manrope:wght@400;500;600;700;800&display=swap');
+
+:root { font-family: 'DM Sans', sans-serif; color: #332e25; background: #f3efe5; font-synthesis: none; -webkit-font-smoothing: antialiased; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+button { font: inherit; color: inherit; }
+button, [role=slider] { -webkit-tap-highlight-color: transparent; }
+button:focus-visible, [role=slider]:focus-visible { outline: 2px solid #9a603b; outline-offset: 6px; }
+.cellar { max-width: 430px; margin: 0 auto; padding: 51px 27px 30px; transition: filter .5s, opacity .5s; }
+.cellar.is-dimmed { filter: brightness(.51); }
+.cellar-header { text-align: center; }
+.brand-mark { font-family: Georgia, serif; color: #9a603b; font-size: 39px; line-height: 1; margin-bottom: 27px; }
+.eyebrow { font-size: 9px; font-weight: 600; letter-spacing: 2px; line-height: 1.7; }
+h1 { font-family: 'Manrope', sans-serif; font-size: 49px; font-weight: 500; letter-spacing: -3.5px; margin: 13px 0 17px; line-height: 1.1; }
+h1 > span { color: #9a603b; }
+.intro { font-size: 14px; line-height: 1.7; color: #817769; margin: 0; }
+.event-name { font-size: 15px; }
+.rack { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 20px; margin-top: 43px; }
+.slot { position: relative; height: 179px; padding: 0; border: 0; background: transparent; cursor: pointer; perspective: 900px; }
+.recess { position: absolute; inset: 0; border-radius: 85px 85px 13px 13px; background: radial-gradient(ellipse at 50% 37%, #292a1e 0, #3d3d2b 22%, #66634d 48%, #99907a 77%, #c6bba5 100%); box-shadow: inset 0 5px 10px #302b2455, inset 3px 0 4px #655b4260, 0 2px 0 #fff9, 0 -1px 0 #bdb29f; }
+.recess::after { content: ''; position: absolute; bottom: 0; left: 5px; right: 5px; height: 28px; border-radius: 50%; background: radial-gradient(ellipse, #171b13aa, transparent 68%); }
+.resting-bottle { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform-style: preserve-3d; transform: scale(.78) rotateX(90deg); transition: transform .35s; }
+@media (hover: hover) { .slot:hover .resting-bottle { transform: translateY(-4px) scale(.85) rotateX(90deg); } }
+.is-empty .resting-bottle { visibility: hidden; }
+.cellar-footer { display: flex; align-items: center; gap: 17px; margin: 35px 8px 0; }
+.cellar-footer p { font-size: 8px; letter-spacing: 1.7px; text-align: center; line-height: 1.9; color: #958b7b; white-space: nowrap; }
+.footer-rule { height: 1px; background: #d9d1c1; flex: 1; }
+
+/* A single hollow-looking, faceted glass shape, anchored at its base. */
+.bottle, .bottle-facet { position: absolute; width: 0; height: 0; transform-style: preserve-3d; }
+.bottle-facet { transform: rotateY(var(--angle)); }
+.bottle-facet i { position: absolute; display: block; backface-visibility: hidden; background: var(--glass); }
+.body-glass { width: 11.1px; height: 230px; left: -5.55px; top: -230px; transform: translateZ(55px); background: linear-gradient(0deg, #ffffff08, transparent 10%, #fff1 85%, #0002), var(--glass) !important; }
+.shoulder-glass { width: 11.1px; height: 78px; left: -5.55px; top: -308px; transform-origin: bottom center; transform: translateZ(55px) rotateX(29deg); clip-path: polygon(32% 0, 68% 0, 100% 100%, 0 100%); }
+.neck-glass { width: 3.8px; height: 79px; left: -1.9px; top: -371px; transform: translateZ(17.5px); }
+.foil { width: 4.1px; height: 47px; left: -2.05px; top: -380px; transform: translateZ(19px); background: linear-gradient(#62553d 0 3%, #343426 4% 12%, #5c503c 13% 15%, #333428 16% 92%, #817354 93% 96%, #3b3a2a 97%) !important; }
+.bottle-base { position: absolute; width: 112px; height: 112px; left: -56px; top: -56px; border-radius: 50%; transform: rotateX(-90deg); backface-visibility: hidden; background: radial-gradient(circle at 39% 32%, #616749 0, #343d26 30%, #1c2618 55%, #4c5236 65%, #151e13 69%, #5d6145 73%, #292e20 80%, #151d14 85%); box-shadow: inset 3px 3px 5px #a1a78455, inset -3px -4px 4px #080e09aa; border: 1px solid #8b8a5a55; }
+.bottle-base span { position: absolute; inset: 24px; border-radius: 50%; border: 1px solid #a4a07833; background: radial-gradient(circle at 60% 66%, #0d160b99, #43503266 65%, #818a5655); box-shadow: 2px 3px 8px #030b0866, inset 2px 3px 7px #b1ae6230; }
+.bottle-top { position: absolute; width: 38px; height: 38px; left: -19px; top: -399px; border-radius: 50%; transform: rotateX(90deg); background: #4d4833; backface-visibility: hidden; }
+.label { position: absolute; width: 100px; height: 168px; left: -50px; top: -208px; background: #f7eed7; backface-visibility: hidden; overflow: hidden; text-align: center; color: #302c26; box-shadow: 0 0 0 1px #e4d8bb; }
+.label-front { transform: translateZ(56px); }
+.label-art { position: absolute; inset: 0 0 51px; }
+.label-eyebrow { position: relative; display: block; font-size: 5px; letter-spacing: 1.3px; margin-top: 10px; font-weight: 600; }
+.label-front strong { position: relative; display: flex; align-items: center; justify-content: center; height: 89px; padding: 0 4px; font-family: Georgia, serif; font-size: 24px; font-weight: 400; line-height: .95; letter-spacing: -1px; }
+.label-style { display: block; font-size: 6px; padding-top: 13px; }
+.label-bottom { position: absolute; bottom: 11px; left: 0; right: 0; font-size: 4px; letter-spacing: .8px; }
+.label-back { transform: rotateY(180deg) translateZ(56px); padding: 7px 9px; }
+.back-flower { font-family: Georgia, serif; font-size: 25px; display: block; margin-top: 13px; color: #8f754b; }
+.label-back p { font-family: Georgia, serif; font-size: 11px; line-height: 1.5; }
+
+.wine-overlay { position: fixed; inset: 0; z-index: 10; overflow-y: auto; overscroll-behavior: contain; background: #25251b75; }
+.wine-sheet { position: relative; max-width: 430px; min-height: 100%; margin: 0 auto; padding: 0 27px 36px; background: #f3efe5ed; }
+.wine-toolbar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; height: 74px; background: #f3efe5f5; }
+.wine-toolbar > span { font-size: 8px; letter-spacing: 1.8px; color: #8e806c; }
+.close-button { border: 1px solid #cfc6b7; border-radius: 25px; background: #f7f3ea; padding: 9px 15px; font-size: 12px; cursor: pointer; }
+.close-button span { margin-left: 13px; font-size: 17px; }
+.bottle-stage { position: relative; height: 413px; perspective: 1100px; touch-action: pan-y; cursor: grab; user-select: none; }
+.bottle-stage:active { cursor: grabbing; }
+.bottle-carrier { position: absolute; left: 50%; top: 395px; width: 0; height: 0; transform-style: preserve-3d; }
+.bottle-shadow { position: absolute; bottom: 2px; left: calc(50% - 79px); width: 158px; height: 20px; border-radius: 50%; background: radial-gradient(ellipse, #3433254d, transparent 68%); filter: blur(5px); }
+.rotate-hint { text-align: center; color: #9a8c78; font-size: 10px; letter-spacing: .4px; margin: 11px 0 34px; }
+.rotate-hint span { font-size: 19px; vertical-align: -1px; margin-right: 5px; }
+.wine-details { border-top: 1px solid #d8cfc0; padding-top: 21px; }
+.wine-details .eyebrow { color: #9a603b; font-size: 8px; }
+h2 { font-family: 'Manrope', sans-serif; font-size: 37px; font-weight: 500; line-height: 1.2; letter-spacing: -1.8px; margin: 10px 0 17px; }
+.wine-description { font-size: 14px; line-height: 1.8; color: #7d7263; }
+dl { margin: 24px 0 0; font-size: 12px; }
+dl > div { display: flex; justify-content: space-between; gap: 20px; padding: 13px 0; border-top: 1px solid #dfd7c9; }
+dt { color: #938674; } dd { margin: 0; text-align: right; }
+.closing-note { text-align: center; font-family: Georgia, serif; font-size: 13px; font-style: italic; line-height: 1.7; color: #a19481; margin: 35px 0 5px; }
+.opening .wine-details, .opening .rotate-hint, .closing .wine-details, .closing .rotate-hint { opacity: 0; }
+.wine-details, .rotate-hint { transition: opacity .3s; }
+@media (max-width: 350px) { .cellar, .wine-sheet { padding-left: 20px; padding-right: 20px; } h1 { font-size: 44px; } .rack { gap: 20px 15px; } .slot { height: 160px; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
