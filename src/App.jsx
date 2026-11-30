@@ -1,6 +1,14 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Bottle from './Bottle';
 import { collection } from './data';
+import { winePath } from './routes';
+
+function routeFromLocation() {
+  const path = location.pathname.replace(/\/+$/, '') || '/';
+  if (path === '/') return { state: 'cellar' };
+  const wine = collection.wines.find(record => winePath(record) === path);
+  return wine ? { state: 'wine', wine } : { state: 'not-found' };
+}
 
 function useReducedMotion() {
   const [reduced, setReduced] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -18,10 +26,10 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
   const carrier = useRef(null);
   const closeButton = useRef(null);
   const drag = useRef(null);
-  const busy = useRef(true);
+  const busy = useRef(Boolean(origin));
   const viewScale = useRef(1);
   const model = useRef(null);
-  const [phase, setPhase] = useState('opening');
+  const [phase, setPhase] = useState(origin ? 'opening' : 'open');
 
   function journey(returning) {
     const rect = carrier.current.getBoundingClientRect();
@@ -52,6 +60,7 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
 
   useLayoutEffect(() => {
     closeButton.current.focus({ preventScroll: true });
+    if (!origin) return;
     const animation = journey(false);
     animation.finished.then(() => { animation.cancel(); busy.current = false; setPhase('open'); }).catch(() => {});
     return () => animation.cancel();
@@ -62,6 +71,7 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
     busy.current = true;
     setPhase('closing');
     model.current.resetRotation();
+    if (!origin) { onClose(); return; }
     panel.current.scrollTop = 0;
     // Commit the forward-facing reset before moving neck-first into the recess.
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -116,12 +126,36 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
 }
 
 export default function App() {
-  const [view, setView] = useState({ state: 'cellar' });
+  const [view, setView] = useState(routeFromLocation);
   const slots = useRef(new Map());
   const savedScroll = useRef(0);
   const returnFocus = useRef(null);
   const reducedMotion = useReducedMotion();
   const selected = view.state === 'wine';
+  const cellarVisible = view.state === 'cellar' || Boolean(view.origin);
+
+  useEffect(() => {
+    const navigate = () => {
+      if (view.state === 'wine') returnFocus.current = view.wine.id;
+      setView(routeFromLocation());
+    };
+    window.addEventListener('popstate', navigate);
+    return () => window.removeEventListener('popstate', navigate);
+  }, [view]);
+
+  useLayoutEffect(() => {
+    if (!selected) return;
+    savedScroll.current = window.scrollY;
+    document.body.style.position = 'fixed';
+    document.body.style.top = `-${savedScroll.current}px`;
+    document.body.style.width = '100%';
+    return () => {
+      document.body.style.position = '';
+      document.body.style.top = '';
+      document.body.style.width = '';
+      window.scrollTo(0, savedScroll.current);
+    };
+  }, [selected]);
 
   useLayoutEffect(() => {
     // Size the base to the actual recess, including short landscape viewports.
@@ -133,12 +167,12 @@ export default function App() {
     });
     slots.current.forEach(button => observer.observe(button));
     return () => observer.disconnect();
-  }, []);
+  }, [cellarVisible]);
 
   useLayoutEffect(() => {
     if (!selected && returnFocus.current) {
       window.scrollTo(0, savedScroll.current);
-      returnFocus.current.focus({ preventScroll: true });
+      slots.current.get(returnFocus.current)?.focus({ preventScroll: true });
       returnFocus.current = null;
     }
   }, [selected]);
@@ -147,22 +181,22 @@ export default function App() {
     if (selected) return;
     const button = slots.current.get(wine.id);
     const rect = button.getBoundingClientRect();
-    savedScroll.current = window.scrollY;
-    document.body.style.position = 'fixed';
-    document.body.style.top = `-${savedScroll.current}px`;
-    document.body.style.width = '100%';
+    history.pushState({ fromCellar: true }, '', winePath(wine));
     setView({ state: 'wine', wine, origin: { button, x: rect.x + rect.width / 2, y: rect.y + rect.height / 2, scale: Number(getComputedStyle(button).getPropertyValue('--slot-scale')) || 0.78 } });
   }
 
   function close() {
-    returnFocus.current = slots.current.get(view.wine.id);
-    document.body.style.position = '';
-    document.body.style.top = '';
-    document.body.style.width = '';
-    setView({ state: 'cellar' });
+    returnFocus.current = view.wine.id;
+    if (view.origin && history.state?.fromCellar) {
+      history.back();
+    } else {
+      history.pushState(null, '', '/');
+      setView({ state: 'cellar' });
+    }
   }
 
   return <>
+    {cellarVisible && <>
     <main className={`cellar ${selected ? 'is-dimmed' : ''}`} inert={selected}>
       <section className="cellar-landing" aria-label={collection.title}>
       <header className="cellar-header">
@@ -179,6 +213,8 @@ export default function App() {
       </section>
     </main>
     <footer className="cellar-footer"><p className="footer-wordmark">monthly wines</p></footer>
+    </>}
+    {view.state === 'not-found' && <main className="cellar cellar-landing"><h1>Wine not found.</h1><p><a href="/">Back to the cellar</a></p></main>}
     {selected && <WineView key={view.wine.id} wine={view.wine} origin={view.origin} onClose={close} reducedMotion={reducedMotion} />}
   </>;
 }
