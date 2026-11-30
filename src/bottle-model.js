@@ -78,26 +78,25 @@ function paintBack(canvas, wine) {
   context.font = '24px Georgia';
   let y = wrapText(context, wine.description, 200, 46, 328, 32);
   const star = y => {
-    context.fillStyle = '#8f754b';
-    context.font = '48px Georgia';
-    context.fillText('✳', 200, y + 31);
-    context.fillStyle = '#302c26';
+    context.strokeStyle = '#8f754b';
+    context.lineWidth = 1.5;
+    context.beginPath();
+    for (let spoke = 0; spoke < 8; spoke++) {
+      const angle = spoke * Math.PI / 4;
+      context.moveTo(200 + Math.cos(angle) * 4, y + 18 + Math.sin(angle) * 4);
+      context.lineTo(200 + Math.cos(angle) * 14, y + 18 + Math.sin(angle) * 14);
+    }
+    context.stroke();
     return y + 64;
   };
   y = star(y);
   context.font = 'italic 24px Georgia';
   y = wrapText(context, wine.tastingNote, 200, y, 328, 32);
   y = star(y);
-  context.font = '26px Georgia';
+  context.font = '24px Georgia';
   for (const [name, value] of [['Style', wine.style], ['Region', wine.region], ['Vintage', wine.vintage]]) {
     if (!value) continue;
-    context.textAlign = 'left';
-    context.fillStyle = '#8f754b';
-    context.fillText(name, 30, y);
-    context.textAlign = 'right';
-    context.fillStyle = '#302c26';
-    context.fillText(value, 370, y, 255);
-    y += 39;
+    y = wrapText(context, `${name}: ${value}`, 200, y, 328, 32) + 8;
   }
 }
 
