@@ -92,6 +92,7 @@ h1 > span { color: #9a603b; }
   background: repeating-linear-gradient(88deg, transparent 0 5px, #2a180d55 6px, transparent 7px 12px), linear-gradient(#432b18, #9b6a3e 90%, #bd8d58);
 }
 .rack[data-cellar-style='clay'] {
+  --clay-hexagon: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%);
   --rack-material: radial-gradient(ellipse at 22% 38%, #4c241a55 0 .65px, transparent 1.1px) 0 0 / 5px 7px, radial-gradient(ellipse at 70% 65%, #f3c49366 0 .7px, transparent 1.3px) 0 0 / 7px 5px, repeating-linear-gradient(118deg, #6735210d 0 2px, transparent 2px 5px), linear-gradient(125deg, #c78a60, #b9754e 36%, #ce9268 66%, #ae6847);
   background: var(--rack-material);
 }
@@ -100,35 +101,27 @@ h1 > span { color: #9a603b; }
   border-radius: 3px;
   box-shadow: inset 1px 2px 2px #f0bd8a99, inset -1px -2px 2px #693b2c66, 0 3px 6px #51352226;
 }
-.rack[data-cellar-style='clay'] .slot {
-  border: 1px solid #793f2c66;
-  border-radius: 4px;
-  box-shadow: inset 1px 1px #edb28280, inset -1px -1px #874a3033, 0 1px #e4ad7e80;
-}
 .rack[data-cellar-style='clay'] .recess {
   width: min(100cqw, 100cqh);
   height: min(100cqw, 100cqh);
-  border: 6px solid #aa6646;
-  border-radius: 50%;
-  background: radial-gradient(ellipse at 50% 95%, #9c6741 0, #65412a 17%, transparent 49%), radial-gradient(ellipse at 50% 35%, #21100c 20%, #341b12 58%, #663b27 88%, #a36b45);
-  box-shadow: 0 -1px 2px #6e382acc, 0 1px 1px #f0bc8b, inset 0 8px 12px #150906cc, inset 5px 1px 7px #32160d99, inset -2px -3px 5px #d69a6266;
+  border-radius: 0;
+  clip-path: var(--clay-hexagon);
+  background: linear-gradient(145deg, #f3c49380, transparent 40%, #713c2b66), var(--rack-material);
+  box-shadow: none;
 }
 .rack[data-cellar-style='clay'] .recess::before {
   content: '';
   position: absolute;
-  inset: -6px;
-  border: 6px solid transparent;
-  border-radius: inherit;
-  background: radial-gradient(circle, #49241999 0 .6px, transparent 1px) 0 0 / 4px 5px border-box;
-  mask: radial-gradient(circle closest-side, transparent calc(100% - 6px), #000 calc(100% - 5px));
-  pointer-events: none;
+  inset: 7%;
+  clip-path: var(--clay-hexagon);
+  background: radial-gradient(ellipse at 50% 95%, #9c6741 0, #65412a 17%, transparent 49%), radial-gradient(ellipse at 50% 35%, #21100c 20%, #341b12 58%, #663b27 88%, #a36b45);
 }
 .rack[data-cellar-style='clay'] .recess::after {
-  bottom: 6px;
-  left: 10%;
-  right: 10%;
-  height: 18px;
-  background: radial-gradient(ellipse, #190d08b3, transparent 70%);
+  inset: 7%;
+  height: auto;
+  border-radius: 0;
+  clip-path: var(--clay-hexagon);
+  background: linear-gradient(to top, #e0a16a99, #9c674133 12%, transparent 28%);
 }
 
 /* The canvas is anchored at the bottle base, shared by recess and reveal views. */

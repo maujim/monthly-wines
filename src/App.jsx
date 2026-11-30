@@ -303,7 +303,7 @@ export default function App() {
         <label htmlFor="cellar-style">Cellar style</label>
         <select id="cellar-style" value={cellarStyle} onChange={event => setCellarStyle(event.target.value)}>
           <option value="wood">Wooden cubbies</option>
-          <option value="clay">Terracotta circles</option>
+          <option value="clay">Terracotta hexagons</option>
           <option value="arches">Original arches</option>
         </select>
         <label htmlFor="info-animation-style">Info animation style</label>
