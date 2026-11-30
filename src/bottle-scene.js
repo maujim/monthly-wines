@@ -100,8 +100,12 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion 
   scene.add(key);
 
   const bottle = new THREE.Group();
+  const lean = new THREE.Group();
+  lean.position.y = 190;
   const turntable = new THREE.Group();
-  bottle.add(turntable);
+  turntable.position.y = -190;
+  lean.add(turntable);
+  bottle.add(lean);
   scene.add(bottle);
   const geometries = [];
   const materials = [];
@@ -168,6 +172,9 @@ export function createBottleScene(host, { wine, revealed, reducedMotion, motion 
       tilt = t * t * (3 - 2 * t);
     }
     bottle.rotation.x = -tilt * Math.PI / 2;
+    // A fixed center-pivoted lean, not an automatic spin; straighten for the recess.
+    lean.rotation.z = THREE.MathUtils.degToRad(-10) * (1 - tilt);
+    lean.position.y = 190 + 8 * (1 - tilt);
     turntable.rotation.y = THREE.MathUtils.degToRad(angle);
     const art = host.parentElement.querySelector('.shader-source canvas');
     if (front && art && art.width && (!reducedMotion || !captured) && now - lastArt >= 100) {

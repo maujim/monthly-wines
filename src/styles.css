@@ -35,20 +35,17 @@ h1 > span { color: #9a603b; }
 .wine-overlay { position: fixed; inset: 0; z-index: 10; overflow-y: auto; overscroll-behavior: contain; background: #25251b75; transition: background .6s; }
 .wine-sheet { position: relative; max-width: 430px; min-height: 100%; margin: 0 auto; padding: 0 27px 36px; background: #f3efe5ed; transition: background .7s; }
 .wine-toolbar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: flex-end; height: 74px; background: #f3efe5f5; }
-.close-button { border: 1px solid #cfc6b7; border-radius: 25px; background: #f7f3ea; padding: 9px 15px; font-size: 12px; cursor: pointer; }
-.close-button span { margin-left: 13px; font-size: 17px; }
+.close-button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; color: #817769; cursor: pointer; }
+.close-button span { font-size: 23px; line-height: 1; font-weight: 400; }
 .bottle-stage { position: relative; height: 413px; perspective: 1100px; touch-action: pan-y; cursor: grab; user-select: none; }
 .bottle-stage:active { cursor: grabbing; }
 .bottle-carrier { position: absolute; left: 50%; top: 395px; width: 0; height: 0; transform-style: preserve-3d; }
-.bottle-shadow { position: absolute; bottom: 2px; left: calc(50% - 79px); width: 158px; height: 20px; border-radius: 50%; background: radial-gradient(ellipse, #3433254d, transparent 68%); filter: blur(5px); }
+.bottle-shadow { position: absolute; bottom: -3px; left: calc(50% - 65px); width: 130px; height: 16px; border-radius: 50%; background: radial-gradient(ellipse, #34332530, transparent 68%); filter: blur(8px); }
 .rotate-hint { text-align: center; color: #9a8c78; font-size: 10px; letter-spacing: .4px; margin: 11px 0 34px; }
 .rotate-hint span { font-size: 19px; vertical-align: -1px; margin-right: 5px; }
-.wine-details { border-top: 1px solid #d8cfc0; padding-top: 21px; }
-h2 { font-family: 'Manrope', sans-serif; font-size: 37px; font-weight: 500; line-height: 1.2; letter-spacing: -1.8px; margin: 10px 0 17px; }
-.wine-description { font-size: 14px; line-height: 1.8; color: #7d7263; }
-dl { margin: 24px 0 0; font-size: 12px; }
-dl > div { display: flex; justify-content: space-between; gap: 20px; padding: 13px 0; border-top: 1px solid #dfd7c9; }
-dt { color: #938674; } dd { margin: 0; text-align: right; }
+.wine-details { padding-top: 7px; text-align: center; }
+h2 { font-family: 'Manrope', sans-serif; font-size: 34px; font-weight: 500; line-height: 1.2; letter-spacing: -1.5px; margin: 10px 0 12px; }
+.wine-meta { margin: 0; color: #8e806c; font-size: 12px; line-height: 1.8; }
 .opening .wine-details, .opening .rotate-hint, .closing .wine-details, .closing .rotate-hint { opacity: 0; }
 .wine-details, .rotate-hint { transition: opacity .3s; }
 .wine-overlay.opening, .wine-overlay.closing { background: transparent; }

@@ -71,7 +71,7 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
 
   return <div className={`wine-overlay ${phase}`} ref={panel} role="dialog" aria-modal="true" aria-labelledby="wine-name" onKeyDown={keyDown}>
     <div className="wine-sheet">
-      <div className="wine-toolbar"><button ref={closeButton} className="close-button" onClick={close}>Close <span aria-hidden="true">×</span></button></div>
+      <div className="wine-toolbar"><button ref={closeButton} className="close-button" aria-label="Close" onClick={close}><span aria-hidden="true">×</span></button></div>
       <div className="bottle-stage" role="slider" tabIndex={0} aria-label="Rotate bottle" aria-valuemin={0} aria-valuemax={360} aria-valuenow={Math.round((rotation % 360 + 360) % 360)} aria-valuetext={`${Math.round((rotation % 360 + 360) % 360)} degrees. Use left and right arrow keys to turn.`}
         onKeyDown={event => {
           if (busy.current) return;
@@ -93,8 +93,7 @@ function WineView({ wine, origin, onClose, reducedMotion }) {
       <p className="rotate-hint"><span aria-hidden="true">↔</span> Drag to rotate</p>
       <section className="wine-details">
         <h2 id="wine-name">{wine.name}</h2>
-        <p className="wine-description">{wine.description}</p>
-        <dl><div><dt>Style</dt><dd>{wine.style}</dd></div>{wine.region && <div><dt>Region</dt><dd>{wine.region}</dd></div>}{wine.vintage && <div><dt>Vintage</dt><dd>{wine.vintage}</dd></div>}</dl>
+        <p className="wine-meta">{[wine.color, wine.region, wine.vintage].filter(Boolean).join(' · ')}</p>
       </section>
     </div>
   </div>;
