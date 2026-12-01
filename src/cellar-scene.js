@@ -457,89 +457,47 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
     return { wine, center, base, hitPoints, wrapper, preview, button: slots.get(wine.id) ?? null };
   });
 
-  // Rack-only appearance fade. Cache each material once so fading never traverses or
-  // allocates per frame; the selected bottle lives in activeRig and is untouched.
-  const rackMaterialStates = [];
-  const rackMaterialsSeen = new Set();
-  const rackShadowCasters = [];
-  const rackShadowCasterSeen = new Set();
-  let rackFade = 1;
-  let rackShadowsSuppressed = false;
-
-  function registerRackMaterial(material) {
-    if (!material || rackMaterialsSeen.has(material)) return;
-    rackMaterialsSeen.add(material);
-    const entry = {
-      material,
-      opacity: material.opacity,
-      transparent: material.transparent,
-      depthWrite: material.depthWrite,
-    };
-    rackMaterialStates.push(entry);
-    if (rackFade < 1) {
-      if (!material.transparent) {
-        material.transparent = true;
-        material.needsUpdate = true;
+  // The rack dissolves as one composited layer. Fading its live materials would move them into
+  // the transparent pass mid-flight (boards would show the boards behind them) and the first
+  // faded frame would link new shader variants. Instead the rack is drawn on its own in the main
+  // framebuffer and copied into a texture, so the capture already is the final composited pixels:
+  // per-material tone mapping, sRGB encoding and canvas coverage premultiplied into colour and
+  // alpha. The dissolve samples that raw and scales it by one fade factor; premultipliedAlpha only
+  // selects ONE / ONE_MINUS_SRC_ALPHA blending. A built-in material cannot be used here because
+  // three's premultiplied_alpha chunk would multiply coverage in a second time. The selected
+  // bottle lives in activeRig and is never captured.
+  let rackLayerTexture = null;
+  const rackLayerMaterial = new THREE.ShaderMaterial({
+    uniforms: {
+      map: { value: null },
+      fade: { value: 1 },
+    },
+    vertexShader: `
+      varying vec2 vMapUv;
+      void main() {
+        vMapUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }
-      material.opacity = entry.opacity * rackFade;
-      material.depthWrite = false;
-    }
-  }
-
-  function registerRackShadowCaster(mesh) {
-    if (!mesh.castShadow || rackShadowCasterSeen.has(mesh)) return;
-    rackShadowCasterSeen.add(mesh);
-    rackShadowCasters.push({ mesh, castShadow: true });
-    if (rackShadowsSuppressed) mesh.castShadow = false;
-  }
-
-  function registerRackSubtree(root) {
-    root.traverse(child => {
-      if (!child.isMesh) return;
-      registerRackShadowCaster(child);
-      const materials = Array.isArray(child.material) ? child.material : [child.material];
-      for (const material of materials) registerRackMaterial(material);
-    });
-  }
-
-  registerRackSubtree(rackGroup);
-
-  function captureRackAppearance() {
-    for (const entry of rackMaterialStates) {
-      entry.opacity = entry.material.opacity;
-      entry.transparent = entry.material.transparent;
-      entry.depthWrite = entry.material.depthWrite;
-    }
-  }
-
-  function applyRackFade(next) {
-    const fade = next >= 1 ? 1 : next <= 0 ? 0 : next;
-    if (fade === rackFade) return;
-    rackFade = fade;
-    const fading = fade < 1;
-    for (const entry of rackMaterialStates) {
-      const material = entry.material;
-      const transparent = fading || entry.transparent;
-      if (material.transparent !== transparent) {
-        // Flipping transparent changes the shader/blending path, so recompile once here
-        // rather than every frame; already-transparent glass keeps its state untouched.
-        material.transparent = transparent;
-        material.needsUpdate = true;
+    `,
+    fragmentShader: `
+      uniform sampler2D map;
+      uniform float fade;
+      varying vec2 vMapUv;
+      void main() {
+        gl_FragColor = texture2D(map, vMapUv) * fade;
       }
-      if (fading) {
-        material.opacity = entry.opacity * fade;
-        material.depthWrite = false;
-      } else {
-        material.opacity = entry.opacity;
-        material.depthWrite = entry.depthWrite;
-      }
-    }
-    // Transparent meshes would still cast fully opaque shadows, leaving a ghost rack.
-    if (fading !== rackShadowsSuppressed) {
-      rackShadowsSuppressed = fading;
-      for (const entry of rackShadowCasters) entry.mesh.castShadow = entry.castShadow && !fading;
-    }
-  }
+    `,
+    transparent: true,
+    depthWrite: false,
+    premultipliedAlpha: true,
+  });
+  const rackLayer = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), rackLayerMaterial);
+  rackLayer.position.z = RACK_Z;
+  rackLayer.frustumCulled = false;
+  rackLayer.visible = false;
+  scene.add(rackLayer);
+  let rackLayerReady = false;
+  let rackLayerStale = true;
 
   const activeRig = new THREE.Group();
   activeRig.visible = false;
@@ -586,31 +544,120 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
     camera.updateProjectionMatrix();
   }
 
-  function updateRackFade() {
-    // Forced-visible (workbench) racks stay opaque; auto racks fade with the pickup path.
-    // Fully opaque through withdrawal (path <= pullEnd), gone by settleStart, symmetric on return.
-    let fade = 1;
-    if (rackVisibility === 'auto' && active) {
-      if (viewerHidesRack) {
-        fade = 0;
-      } else if (transition) {
-        const { pullEnd, settleStart } = flight;
-        if (path >= settleStart) fade = 0;
-        else if (path > pullEnd) {
-          const t = (path - pullEnd) / Math.max(settleStart - pullEnd, 1e-6);
-          fade = 1 - t * t * (3 - 2 * t);
-        }
-      }
+  // Capture only the rack's screen rect, clamped to the drawing buffer, and place the quad on the
+  // clamped region so the texture stays 1:1 with device pixels.
+  const rackLayerBuffer = new THREE.Vector2();
+  const rackLayerOffset = new THREE.Vector2();
+
+  function bakeRackLayer() {
+    if (disposed) return;
+    const rect = rack.getBoundingClientRect();
+    const pixelRatio = renderer.getPixelRatio();
+    renderer.getDrawingBufferSize(rackLayerBuffer);
+    const left = THREE.MathUtils.clamp(Math.round(rect.left * pixelRatio), 0, rackLayerBuffer.x);
+    const right = THREE.MathUtils.clamp(Math.round((rect.left + rect.width) * pixelRatio), 0, rackLayerBuffer.x);
+    const top = THREE.MathUtils.clamp(Math.round(rect.top * pixelRatio), 0, rackLayerBuffer.y);
+    const bottom = THREE.MathUtils.clamp(Math.round((rect.top + rect.height) * pixelRatio), 0, rackLayerBuffer.y);
+    const copyWidth = right - left;
+    const copyHeight = bottom - top;
+    if (copyWidth < 2 || copyHeight < 2) {
+      // Nothing capturable (rack unlaid-out or offscreen): drop the old image so a dissolve can
+      // never show it at a stale place. The next layout change marks the capture stale again.
+      rackLayerReady = false;
+      rackLayerStale = false;
+      return;
     }
-    applyRackFade(fade);
+
+    if (!rackLayerTexture || rackLayerTexture.image.width !== copyWidth || rackLayerTexture.image.height !== copyHeight) {
+      rackLayerTexture?.dispose();
+      // Raw RGBA8: the copied bytes are already final, so no hardware sRGB decode on sampling.
+      rackLayerTexture = new THREE.FramebufferTexture(copyWidth, copyHeight);
+      rackLayerTexture.colorSpace = THREE.NoColorSpace;
+      rackLayerTexture.minFilter = THREE.LinearFilter;
+      rackLayerTexture.magFilter = THREE.LinearFilter;
+      rackLayerMaterial.uniforms.map.value = rackLayerTexture;
+    }
+
+    // Captures are read bottom-up, which is also the plane's v=0 edge.
+    rackLayerOffset.set(left, rackLayerBuffer.y - bottom);
+    rackLayer.position.set(
+      (left + right) / (2 * pixelRatio) - width / 2,
+      height / 2 - (top + bottom) / (2 * pixelRatio),
+      RACK_Z,
+    );
+    rackLayer.scale.set(copyWidth / pixelRatio, copyHeight / pixelRatio, 1);
+
+    // Draw the rack alone in the real framebuffer: same lights, tone mapping and output encoding
+    // as the composed frame.
+    const layerVisible = rackLayer.visible;
+    const rackVisible = rackGroup.visible;
+    const bottleVisible = activeRig.visible;
+    rackLayer.visible = false;
+    rackGroup.visible = true;
+    activeRig.visible = false;
+    renderer.render(scene, camera);
+    renderer.copyFramebufferToTexture(rackLayerTexture, rackLayerOffset);
+    rackGroup.visible = rackVisible;
+    activeRig.visible = bottleVisible;
+    rackLayer.visible = layerVisible;
+    rackLayerReady = true;
+    rackLayerStale = false;
+
+    // Present a composed frame with the fresh capture in this same task: the rack-only image above
+    // must never reach a paint, and drawing the quad once at zero contribution links the dissolve
+    // program before a moving frame needs it.
+    rackLayer.visible = true;
+    setRackLayerFade(0);
+    renderer.render(scene, camera);
+    rackLayer.visible = false;
+    setRackLayerFade(1);
+  }
+
+  // Premultiplied dissolve: the capture already carries coverage in both colour and alpha, so the
+  // single fade factor scales both exactly once.
+  function setRackLayerFade(fade) {
+    rackLayerMaterial.uniforms.fade.value = fade;
+  }
+
+  // Runs while the pre-flight frame is still on screen: everything the dissolve needs is
+  // prepared before the flight clock is measured, not hidden behind a delay.
+  function bakeFlightLayer() {
+    if (rackVisibility !== 'auto') return;
+    if (layoutDirty) prepareLayout();
+    bakeRackLayer();
+  }
+
+  function rackFadeValue() {
+    // Forced-visible (workbench) racks stay opaque; auto racks dissolve with the pickup path.
+    // Fully opaque through withdrawal (path <= pullEnd), gone by settleStart, symmetric on return.
+    if (rackVisibility !== 'auto' || !active) return 1;
+    if (viewerHidesRack) return 0;
+    if (!transition) return 1;
+    const { pullEnd, settleStart } = flight;
+    if (path >= settleStart) return 0;
+    if (path <= pullEnd) return 1;
+    const t = (path - pullEnd) / (settleStart - pullEnd);
+    return 1 - t * t * (3 - 2 * t);
+  }
+
+  function updateRackPresentation() {
+    const fade = rackFadeValue();
+    const dissolving = fade > 0 && fade < 1;
+    // A dissolve needs a capture that matches the current rect, so refresh a stale one first and
+    // only then decide what to draw: a resized or returning rack must never reuse an older image.
+    if (dissolving && rackLayerStale) bakeRackLayer();
+    const layered = dissolving && rackLayerReady;
+    rackLayer.visible = layered;
+    if (layered) setRackLayerFade(fade);
+    rackGroup.visible = rackVisibility === 'visible'
+      || (rackVisibility === 'auto' && fade > 0 && !layered);
   }
 
   function updateVisibility() {
     const selectedId = active ? active.wine.id : null;
     for (const slot of moduleSlots) slot.wrapper.visible = slot.wine.id !== selectedId;
-    rackGroup.visible = rackVisibility === 'visible' || (rackVisibility === 'auto' && !viewerHidesRack);
     activeRig.visible = Boolean(active);
-    updateRackFade();
+    updateRackPresentation();
   }
 
   function buttonMapping(button) {
@@ -678,6 +725,8 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
     }
     rackGroup.scale.setScalar(rackScale);
     updateSlotButtons(rect);
+    // The dissolve is an image of the previous layout; it is rebaked when next shown.
+    rackLayerStale = true;
   }
 
   function updateTransition(now) {
@@ -730,14 +779,23 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
     activeRig.scale.setScalar(scale);
   }
 
+  function emitProgress() {
+    const current = transition;
+    if (!current || current.done || current.lastProgress === path) return;
+    current.lastProgress = path;
+    if (current.onProgress) current.onProgress(path);
+  }
+
   function completeTransition(now) {
     if (!transition || transition.done || !transition.finished) return;
-    const callback = transition.onComplete;
+    const { onComplete, onProgress, lastProgress } = transition;
     const elapsed = Math.max(0, now - transition.startedAt);
     path = transition.phase === 'opening' ? 1 : 0;
     transition.done = true;
     transition = null;
-    if (callback) callback(elapsed);
+    // The endpoint is reported after the render that produced it, before completion.
+    if (onProgress && lastProgress !== path) onProgress(path);
+    if (onComplete) onComplete(elapsed);
   }
 
   function ensureFrame() {
@@ -754,11 +812,12 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
       return;
     }
     updateTransition(now);
-    updateRackFade();
+    updateRackPresentation();
     applyActivePose();
     const completion = active.model.update(now);
     if (axes) axes.update(now);
     renderer.render(scene, camera);
+    emitProgress();
     if (completion) completion();
     completeTransition(now);
     if (!disposed && active) ensureFrame();
@@ -785,24 +844,30 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
     });
   }
 
-  function startTransition(phase, onComplete) {
+  function startTransition(phase, onComplete, onProgress) {
     if (!active || (phase !== 'opening' && phase !== 'closing')) return false;
-    const startedAt = performance.now();
     const motion = currentSettings ? currentSettings.motion : DEFAULT_BOTTLE_SETTINGS.motion;
     flight = snapshotFlight(motion);
-    const duration = flight.duration;
     path = phase === 'opening' ? 0 : 1;
-    active.model.setMotion(phase, startedAt);
+    viewerHidesRack = false;
     transition = {
       phase,
-      startedAt,
-      duration,
+      startedAt: 0,
+      duration: flight.duration,
       onComplete: typeof onComplete === 'function' ? onComplete : null,
+      onProgress: typeof onProgress === 'function' ? onProgress : null,
+      lastProgress: null,
       done: false,
       finished: false,
     };
-    viewerHidesRack = false;
+    // Visibility is settled before the bake so the presented frame keeps its pre-flight image.
     updateVisibility();
+    bakeFlightLayer();
+    // The clock starts at the first rendered frame of the flight, after the GPU work above.
+    const startedAt = performance.now();
+    transition.startedAt = startedAt;
+    active.model.setMotion(phase, startedAt);
+    emitProgress();
     ensureFrame();
     return true;
   }
@@ -929,8 +994,8 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
       slot.preview.update(now);
     }
     if (active) active.model.setSettings(next);
-    // Preview glass can change transparency with liquid settings; keep the restore baseline current.
-    if (rackFade === 1) captureRackAppearance();
+    // Preview glass can change with liquid settings, so an on-screen dissolve is rebaked.
+    rackLayerStale = true;
     if (active) ensureFrame();
     else schedule();
   }
@@ -959,8 +1024,8 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
     if (!slot) return;
     slot.preview.setArtwork(canvas);
     slot.preview.update(performance.now());
-    // Labels attach after construction; register only newly added materials/shadows once.
-    registerRackSubtree(slot.preview.object);
+    // Labels attach after construction, so an on-screen dissolve has to rebake them.
+    rackLayerStale = true;
     schedule();
   }
 
@@ -1003,8 +1068,8 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
     },
     origin,
     setViewTarget,
-    transition(phase, onComplete) {
-      return startTransition(phase, onComplete);
+    transition(phase, onComplete, onProgress) {
+      return startTransition(phase, onComplete, onProgress);
     },
     cancelTransition() {
       transition = null;
@@ -1075,6 +1140,10 @@ export function createCellarScene(host, { wines, rack, slots, reducedMotion = fa
       }
       scene.remove(rackGroup);
       scene.remove(activeRig);
+      scene.remove(rackLayer);
+      rackLayer.geometry.dispose();
+      rackLayerMaterial.dispose();
+      rackLayerTexture?.dispose();
       for (const geometry of rackResources.geometries) geometry.dispose();
       for (const material of rackResources.materials) material.dispose();
       for (const texture of rackResources.textures) texture.dispose();

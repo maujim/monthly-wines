@@ -6,8 +6,12 @@ import { BOTTLE_TRANSITION } from './bottle-model';
 import { collection, defaultWine } from './data';
 import { DEFAULT_WINE_PATH, winePath } from './routes';
 
-// Presentation-only fades share the bottle flight clock; the CSS reads this custom property.
-const PICKUP_TIMING = { '--pickup-duration': `${BOTTLE_TRANSITION.openingDuration}ms` };
+function smoothstep(edge0, edge1, value) {
+  const span = edge1 - edge0;
+  if (span <= 0) return value >= edge1 ? 1 : 0;
+  const t = Math.min(1, Math.max(0, (value - edge0) / span));
+  return t * t * (3 - 2 * t);
+}
 
 function routeFromLocation() {
   const path = location.pathname.replace(/\/+$/, '') || '/';
@@ -46,13 +50,23 @@ function useWideViewport() {
   return wide;
 }
 
-function WineView({ wine, origin, onClose, reducedMotion, infoAnimationStyle, sharedScene, orientation }) {
+function applyDetail(ref, opacity, still) {
+  const element = ref.current;
+  if (!element) return;
+  element.style.opacity = String(opacity);
+  element.style.transform = still ? 'none' : `translateY(${(1 - opacity) * 8}px)`;
+}
+
+function WineView({ wine, origin, onClose, reducedMotion, infoAnimationStyle, sharedScene, orientation, cellarHeader, cellarFooter }) {
   const dialog = useRef(null);
   const stage = useRef(null);
   const carrier = useRef(null);
   const sceneLayer = useRef(null);
   const returnButton = useRef(null);
   const infoButton = useRef(null);
+  const title = useRef(null);
+  const meta = useRef(null);
+  const actions = useRef(null);
   const activePointer = useRef(null);
   const model = useRef(null);
   // cellar -> opening -> open; open --aligned--> open, open --different--> info --finish--> open.
@@ -61,6 +75,52 @@ function WineView({ wine, origin, onClose, reducedMotion, infoAnimationStyle, sh
   const canRotate = phase === 'open';
   const canReturn = canRotate || phase === 'info';
   const controls = () => sharedScene?.current ?? model.current;
+
+  // Presentation observers are driven by one rendered flight-progress scalar at the DOM boundary.
+  // No React state (and no separate CSS clock) is involved in the pickup choreography.
+  const reducedRef = useRef(reducedMotion);
+  useLayoutEffect(() => {
+    reducedRef.current = reducedMotion;
+  }, [reducedMotion]);
+
+  const applyProgress = useCallback((progress, closing) => {
+    const { pullEnd, settleStart } = BOTTLE_TRANSITION;
+    const reduced = reducedRef.current;
+    dialog.current?.style.setProperty('--pickup-backdrop', String(smoothstep(pullEnd, settleStart, progress)));
+    const chrome = 1 - smoothstep(0, pullEnd, progress);
+    if (cellarHeader?.current) cellarHeader.current.style.opacity = String(chrome);
+    if (cellarFooter?.current) cellarFooter.current.style.opacity = String(chrome);
+    // Detail copy trails the bottle on the way in; closing releases it early so it is gone while
+    // the bottle is still returning. Reduced motion keeps the same late window without travel.
+    if (closing || reduced) {
+      const opacity = smoothstep(closing ? .85 : .67, 1, progress);
+      applyDetail(title, opacity, true);
+      applyDetail(meta, opacity, true);
+      applyDetail(actions, opacity, true);
+    } else {
+      applyDetail(title, smoothstep(.67, .84, progress), false);
+      applyDetail(meta, smoothstep(.73, .90, progress), false);
+      applyDetail(actions, smoothstep(.79, .96, progress), false);
+    }
+  }, [cellarFooter, cellarHeader]);
+
+  const applyOpeningProgress = useCallback(progress => applyProgress(progress, false), [applyProgress]);
+  const applyClosingProgress = useCallback(progress => applyProgress(progress, true), [applyProgress]);
+
+  useLayoutEffect(() => {
+    applyProgress(origin ? 0 : 1, false);
+  }, [applyProgress, origin]);
+
+  useEffect(() => {
+    if (phase !== 'open' && phase !== 'info') return;
+    applyProgress(1, false);
+  }, [applyProgress, phase]);
+
+  useEffect(() => () => {
+    if (cellarHeader?.current) cellarHeader.current.style.removeProperty('opacity');
+    if (cellarFooter?.current) cellarFooter.current.style.removeProperty('opacity');
+  }, [cellarFooter, cellarHeader]);
+
 
   useLayoutEffect(() => {
     const fit = () => {
@@ -102,7 +162,7 @@ function WineView({ wine, origin, onClose, reducedMotion, infoAnimationStyle, sh
     if (sharedScene) {
       if (!controller) return;
       if (phase === 'closing') {
-        controller.transition('closing', onClose);
+        controller.transition('closing', onClose, applyClosingProgress);
         return () => controller.cancelTransition();
       }
       const base = carrier.current.getBoundingClientRect();
@@ -110,7 +170,7 @@ function WineView({ wine, origin, onClose, reducedMotion, infoAnimationStyle, sh
       controller.setViewTarget({ x: base.x, y: base.y, scale });
       controller.transition('opening', () => {
         setPhase('open');
-      });
+      }, applyOpeningProgress);
       return () => {
         controller.cancelTransition();
       };
@@ -137,7 +197,20 @@ function WineView({ wine, origin, onClose, reducedMotion, infoAnimationStyle, sh
       easing: 'linear',
       fill: 'both',
     });
+    // Legacy arches have no renderer callback; mirror the actual WAAPI playhead instead of a
+    // wall clock so the presentation follows exactly what the browser is compositing.
+    let mirrorFrame = 0;
+    const duration = BOTTLE_TRANSITION.openingDuration;
+    const mirror = () => {
+      mirrorFrame = 0;
+      const time = typeof animation.currentTime === 'number' ? animation.currentTime : duration;
+      const fraction = Math.min(1, Math.max(0, time / duration));
+      applyProgress(returning ? 1 - fraction : fraction, returning);
+      if (animation.playState === 'running' || animation.playState === 'pending') mirrorFrame = requestAnimationFrame(mirror);
+    };
+    mirrorFrame = requestAnimationFrame(mirror);
     animation.onfinish = () => {
+      applyProgress(returning ? 0 : 1, returning);
       if (returning) {
         onClose();
       } else {
@@ -147,8 +220,9 @@ function WineView({ wine, origin, onClose, reducedMotion, infoAnimationStyle, sh
     return () => {
       animation.onfinish = null;
       animation.cancel();
+      if (mirrorFrame) cancelAnimationFrame(mirrorFrame);
     };
-  }, [phase, origin, onClose, sharedScene]);
+  }, [applyClosingProgress, applyOpeningProgress, applyProgress, phase, origin, onClose, sharedScene]);
 
   const endDrag = useCallback(() => {
     controls().endRotation();
@@ -195,7 +269,7 @@ function WineView({ wine, origin, onClose, reducedMotion, infoAnimationStyle, sh
     focusable[next].focus();
   }
 
-  return <div ref={dialog} className={`wine-overlay ${phase}`} style={PICKUP_TIMING} role="dialog" tabIndex={-1} aria-modal="true" aria-labelledby="wine-name" onKeyDown={keyDown}>
+  return <div ref={dialog} className={`wine-overlay ${phase}`} role="dialog" tabIndex={-1} aria-modal="true" aria-labelledby="wine-name" onKeyDown={keyDown}>
     {sharedScene && <div ref={sceneLayer} className="wine-scene-layer" aria-hidden="true" />}
     <div className="wine-sheet">
       <div ref={stage} className="bottle-stage" role="group" tabIndex={canRotate ? 0 : -1} aria-busy={!canRotate} aria-label={canRotate ? 'Rotate bottle freely. Drag in any direction, use arrow keys, or press Home to reset.' : phase === 'info' ? 'Turning bottle to the back label. Rotation will be available when finished.' : 'Moving bottle. Rotation will be available when finished.'} aria-roledescription="3D model"
@@ -234,9 +308,9 @@ function WineView({ wine, origin, onClose, reducedMotion, infoAnimationStyle, sh
         </div>
       </div>
       <section className="wine-details">
-        <h2 id="wine-name">{wine.name}</h2>
-        <p className="wine-meta">{[wine.color, wine.region, wine.vintage].filter(Boolean).join(' · ')}</p>
-        <div className="wine-actions">
+        <h2 id="wine-name" ref={title}>{wine.name}</h2>
+        <p className="wine-meta" ref={meta}>{[wine.color, wine.region, wine.vintage].filter(Boolean).join(' · ')}</p>
+        <div className="wine-actions" ref={actions}>
           <button ref={returnButton} className="wine-action wine-action-return" disabled={!canReturn} onClick={close}>Return to cellar</button>
           <button ref={infoButton} className="wine-action wine-action-info" disabled={!canRotate} onClick={showInfo}>
             <span>More info</span>
@@ -256,6 +330,8 @@ export default function App() {
   const settingsDialog = useRef(null);
   const rack = useRef(null);
   const scene = useRef(null);
+  const cellarHeader = useRef(null);
+  const cellarFooter = useRef(null);
   const slots = useRef(new Map());
   const returnFocus = useRef(null);
   const reducedMotion = useReducedMotion();
@@ -339,9 +415,9 @@ export default function App() {
 
   return <>
     {cellarVisible && <>
-      <main className={`cellar ${selected ? 'is-dimmed' : ''}`} data-cellar-style={cellarStyle} style={PICKUP_TIMING} inert={selected}>
+      <main className={`cellar ${selected ? 'is-dimmed' : ''}`} data-cellar-style={cellarStyle} inert={selected}>
         <section className="cellar-landing" aria-label={collection.title}>
-          <header className="cellar-header">
+          <header ref={cellarHeader} className="cellar-header">
             <div className="brand-mark" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" focusable="false">
                 <path d="M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9L4.9 19.1" />
@@ -363,7 +439,7 @@ export default function App() {
           </div>
         </section>
       </main>
-      <footer className="cellar-footer" style={PICKUP_TIMING} inert={selected}>
+      <footer ref={cellarFooter} className="cellar-footer" inert={selected}>
         <div className="cellar-footer-sections">
           <section className="footer-section">
             <h2 className="footer-heading"><a href={DEFAULT_WINE_PATH} onClick={openWorkbench}>Bottle workbench</a></h2>
@@ -416,6 +492,6 @@ export default function App() {
     />}
     {view.state === 'not-found' && <main className="cellar cellar-landing"><h1>Wine not found.</h1><p><a href="/">Back to the cellar</a></p></main>}
     {studio && <BottleStudio wine={view.wine} onClose={close} reducedMotion={reducedMotion} infoAnimationStyle={infoAnimationStyle} orientation={bottleOrientation} />}
-    {selected && !studio && <WineView key={view.wine.id} wine={view.wine} origin={view.origin} onClose={close} reducedMotion={reducedMotion} infoAnimationStyle={infoAnimationStyle} sharedScene={sharedScene} orientation={bottleOrientation} />}
+    {selected && !studio && <WineView key={view.wine.id} wine={view.wine} origin={view.origin} onClose={close} reducedMotion={reducedMotion} infoAnimationStyle={infoAnimationStyle} sharedScene={sharedScene} orientation={bottleOrientation} cellarHeader={cellarHeader} cellarFooter={cellarFooter} />}
   </>;
 }
